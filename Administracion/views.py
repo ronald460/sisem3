@@ -92,7 +92,7 @@ def obtener_tasas_fallback():
 def Home(request):
     empleados = Empleado.objects.all().count()
     bienes = Bienes.objects.filter(activo = 'True').count()
-    reporte = Reporte.objects.all().count()
+    
 
 
     user = request.user
@@ -107,7 +107,7 @@ def Home(request):
         'euro': tasas.get('euro', 'No disponible'),
         'dolar': tasas.get('dolar', 'No disponible'),
         'user': user,
-        'reporte': reporte,
+        
         'usuario_inmueble': usuario_inmueble,
     }
     return render(request, 'home.html', context)

@@ -78,13 +78,15 @@
                 window.location.href = "/bienes_pd/";
               },
             },
+            {% if is_admin %}
             {
-              text: "Etiquetas de Bienes",
+              text: "Etiquetas (Admin)",
               className: "btn-etiq",
               action: (e) => {
-                window.location.href = "{% url 'etiquetas_bm' %}";
+                window.location.href = "{% url 'etiquetas_panel' %}";
               },
             },
+            {% endif %}
             {
               extend: "excel",
               filename: " BIENES-EXCEL",

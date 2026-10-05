@@ -1,6 +1,13 @@
 from Administracion.models import Empleado
 from .models import encargado_bienes
 
+
+def es_admin_bienes(user):
+    if not user or not user.is_authenticated:
+        return False
+    return user.is_superuser or user.is_staff
+
+
 def get_empleados_por_area_usuario(usuario):
     """Retorna queryset de empleados según el tipo de usuario"""
     # Si es administrador, retorna todos los empleados

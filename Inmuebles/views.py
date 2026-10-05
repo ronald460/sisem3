@@ -769,6 +769,46 @@ def remision_pdf(request, id):
 
 #- Funciones de cálculo por período
 
+def calcular_intereses(impuesto_base, fecha_inicio, fecha_fin=None):
+    if fecha_fin is None:
+        fecha_fin = datetime.date.today()
+
+    total = Decimal('0')
+    fecha_actual = fecha_inicio
+    impuesto = Decimal(str(impuesto_base))
+
+    while fecha_actual <= fecha_fin:
+        primer_dia_mes = fecha_actual.replace(day=1)
+
+        if primer_dia_mes.month == 12:
+            ultimo_dia_mes = primer_dia_mes.replace(day=31)
+        else:
+            ultimo_dia_mes = primer_dia_mes.replace(
+                month=primer_dia_mes.month + 1, day=1
+            ) - datetime.timedelta(days=1)
+
+        if ultimo_dia_mes > fecha_fin:
+            ultimo_dia_mes = fecha_fin
+
+        dias_en_periodo = (ultimo_dia_mes - fecha_actual).days + 1
+
+        tasa_obj = tasas_interes.objects.filter(
+            mes=primer_dia_mes.month,
+            ano=primer_dia_mes.year,
+        ).first()
+
+        if tasa_obj:
+            tasa = Decimal(str(tasa_obj.value))
+            interes_periodo = (impuesto * tasa / Decimal('100') / Decimal('360')) * dias_en_periodo
+            total += interes_periodo
+        else:
+            print(f"⚠️ No se encontró tasa para mes={primer_dia_mes.month}, año={primer_dia_mes.year}")
+
+        fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
+
+    return total
+
+
 def calculo_periodo_2025(data):
 
     v_euro = euro.objects.last()
@@ -793,45 +833,8 @@ def calculo_periodo_2025(data):
     impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
     recargos = float(impuesto * 0.12)
 
-    inicio_intereses = datetime.date(2025, 4, 1)
-    final_intereses = datetime.date.today()
+    intereses = calcular_intereses(impuesto, datetime.date(2025, 4, 1))
 
-    total_intereses_mensual = Decimal('0')
-    fecha_actual = inicio_intereses
-
-    while fecha_actual <= final_intereses:
-        # Obtener primer día del mes actual
-        primer_dia_mes = fecha_actual.replace(day=1)
-        
-        # Calcular último día del mes
-        if primer_dia_mes.month == 12:
-            ultimo_dia_mes = primer_dia_mes.replace(day=31)
-        else:
-            ultimo_dia_mes = primer_dia_mes.replace(month=primer_dia_mes.month + 1, day=1) - datetime.timedelta(days=1)
-        
-        
-        if ultimo_dia_mes > final_intereses:
-            ultimo_dia_mes = final_intereses
-        
-        # Contar días en este período
-        dias_en_periodo = (ultimo_dia_mes - fecha_actual).days + 1
-        
-        # Obtener tasa del mes
-        mes_str = primer_dia_mes.strftime('%m')
-        ano_str = str(primer_dia_mes.year)
-        tasa_obj = tasas_interes.objects.filter(mes=mes_str, ano=ano_str).first()
-        
-        if tasa_obj:
-            tasa_porcentaje = float(tasa_obj.value)
-            
-            interes_periodo = (impuesto * tasa_porcentaje / 100 / 360) * dias_en_periodo
-            total_intereses_mensual += Decimal(str(interes_periodo))
-        
-        
-        fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
-
-    intereses = total_intereses_mensual  # o total_intereses
-    
     multa = float(valor_moneda * 10)
 
     total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
@@ -915,45 +918,8 @@ def calculo_periodo_2024(data):
     impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
     recargos = float(impuesto * 0.12)
 
-    inicio_intereses = datetime.date(2024, 4, 1)
-    final_intereses = datetime.date.today()
+    intereses = calcular_intereses(impuesto, datetime.date(2024, 4, 1))
 
-    total_intereses_mensual = Decimal('0')
-    fecha_actual = inicio_intereses
-
-    while fecha_actual <= final_intereses:
-        # Obtener primer día del mes actual
-        primer_dia_mes = fecha_actual.replace(day=1)
-        
-        # Calcular último día del mes
-        if primer_dia_mes.month == 12:
-            ultimo_dia_mes = primer_dia_mes.replace(day=31)
-        else:
-            ultimo_dia_mes = primer_dia_mes.replace(month=primer_dia_mes.month + 1, day=1) - datetime.timedelta(days=1)
-        
-        
-        if ultimo_dia_mes > final_intereses:
-            ultimo_dia_mes = final_intereses
-        
-        # Contar días en este período
-        dias_en_periodo = (ultimo_dia_mes - fecha_actual).days + 1
-        
-        # Obtener tasa del mes
-        mes_str = primer_dia_mes.strftime('%m')
-        ano_str = str(primer_dia_mes.year)
-        tasa_obj = tasas_interes.objects.filter(mes=mes_str, ano=ano_str).first()
-        
-        if tasa_obj:
-            tasa_porcentaje = float(tasa_obj.value)
-            
-            interes_periodo = (impuesto * tasa_porcentaje / 100 / 360) * dias_en_periodo
-            total_intereses_mensual += Decimal(str(interes_periodo))
-        
-        
-        fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
-
-    intereses = total_intereses_mensual  # o total_intereses
-    
     multa = float(valor_moneda * 10)
 
     total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
@@ -1037,45 +1003,8 @@ def calculo_periodo_2023(data):
     impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
     recargos = float(impuesto * 0.12)
 
-    inicio_intereses = datetime.date(2023, 4, 1)
-    final_intereses = datetime.date.today()
+    intereses = calcular_intereses(impuesto, datetime.date(2023, 4, 1))
 
-    total_intereses_mensual = Decimal('0')
-    fecha_actual = inicio_intereses
-
-    while fecha_actual <= final_intereses:
-        # Obtener primer día del mes actual
-        primer_dia_mes = fecha_actual.replace(day=1)
-        
-        # Calcular último día del mes
-        if primer_dia_mes.month == 12:
-            ultimo_dia_mes = primer_dia_mes.replace(day=31)
-        else:
-            ultimo_dia_mes = primer_dia_mes.replace(month=primer_dia_mes.month + 1, day=1) - datetime.timedelta(days=1)
-        
-        
-        if ultimo_dia_mes > final_intereses:
-            ultimo_dia_mes = final_intereses
-        
-        # Contar días en este período
-        dias_en_periodo = (ultimo_dia_mes - fecha_actual).days + 1
-        
-        # Obtener tasa del mes
-        mes_str = primer_dia_mes.strftime('%m')
-        ano_str = str(primer_dia_mes.year)
-        tasa_obj = tasas_interes.objects.filter(mes=mes_str, ano=ano_str).first()
-        
-        if tasa_obj:
-            tasa_porcentaje = float(tasa_obj.value)
-            
-            interes_periodo = (impuesto * tasa_porcentaje / 100 / 360) * dias_en_periodo
-            total_intereses_mensual += Decimal(str(interes_periodo))
-        
-        
-        fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
-
-    intereses = total_intereses_mensual  # o total_intereses
-    
     multa = float(valor_moneda * 0.10)
     total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
 
@@ -1158,45 +1087,8 @@ def calculo_periodo_2022(data):
     impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
     recargos = float(impuesto * 0.12)
 
-    inicio_intereses = datetime.date(2022, 4, 1)
-    final_intereses = datetime.date.today()
+    intereses = calcular_intereses(impuesto, datetime.date(2022, 4, 1))
 
-    total_intereses_mensual = Decimal('0')
-    fecha_actual = inicio_intereses
-
-    while fecha_actual <= final_intereses:
-        # Obtener primer día del mes actual
-        primer_dia_mes = fecha_actual.replace(day=1)
-        
-        # Calcular último día del mes
-        if primer_dia_mes.month == 12:
-            ultimo_dia_mes = primer_dia_mes.replace(day=31)
-        else:
-            ultimo_dia_mes = primer_dia_mes.replace(month=primer_dia_mes.month + 1, day=1) - datetime.timedelta(days=1)
-        
-        
-        if ultimo_dia_mes > final_intereses:
-            ultimo_dia_mes = final_intereses
-        
-        # Contar días en este período
-        dias_en_periodo = (ultimo_dia_mes - fecha_actual).days + 1
-        
-        # Obtener tasa del mes
-        mes_str = primer_dia_mes.strftime('%m')
-        ano_str = str(primer_dia_mes.year)
-        tasa_obj = tasas_interes.objects.filter(mes=mes_str, ano=ano_str).first()
-        
-        if tasa_obj:
-            tasa_porcentaje = float(tasa_obj.value)
-            
-            interes_periodo = (impuesto * tasa_porcentaje / 100 / 360) * dias_en_periodo
-            total_intereses_mensual += Decimal(str(interes_periodo))
-        
-        
-        fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
-
-    intereses = total_intereses_mensual  # o total_intereses
-    
     multa = float(valor_moneda * 0.10)
 
     total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
@@ -1281,45 +1173,8 @@ def calculo_periodo_2021(data):
     recargos = float(impuesto * 0.12)
     
 
-    inicio_intereses = datetime.date(2021, 4, 1)
-    final_intereses = datetime.date.today()
+    intereses = calcular_intereses(impuesto, datetime.date(2021, 4, 1))
 
-    total_intereses_mensual = Decimal('0')
-    fecha_actual = inicio_intereses
-
-    while fecha_actual <= final_intereses:
-        # Obtener primer día del mes actual
-        primer_dia_mes = fecha_actual.replace(day=1)
-        
-        # Calcular último día del mes
-        if primer_dia_mes.month == 12:
-            ultimo_dia_mes = primer_dia_mes.replace(day=31)
-        else:
-            ultimo_dia_mes = primer_dia_mes.replace(month=primer_dia_mes.month + 1, day=1) - datetime.timedelta(days=1)
-        
-        
-        if ultimo_dia_mes > final_intereses:
-            ultimo_dia_mes = final_intereses
-        
-        # Contar días en este período
-        dias_en_periodo = (ultimo_dia_mes - fecha_actual).days + 1
-        
-        # Obtener tasa del mes
-        mes_str = primer_dia_mes.strftime('%m')
-        ano_str = str(primer_dia_mes.year)
-        tasa_obj = tasas_interes.objects.filter(mes=mes_str, ano=ano_str).first()
-        
-        if tasa_obj:
-            tasa_porcentaje = float(tasa_obj.value)
-            
-            interes_periodo = (impuesto * tasa_porcentaje / 100 / 360) * dias_en_periodo
-            total_intereses_mensual += Decimal(str(interes_periodo))
-        
-        
-        fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
-
-    intereses = total_intereses_mensual  # o total_intereses
-    
     multa = float(valor_moneda * 0.10)
 
     total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
@@ -1411,44 +1266,8 @@ def calculo_periodo_2020(data):
 
         recargo_final = recargos
 
-    inicio_intereses = datetime.date(2020, 4, 1)
-    final_intereses = datetime.date.today()
+    intereses = calcular_intereses(impuesto_final, datetime.date(2020, 4, 1))
 
-    total_intereses_mensual = Decimal('0')
-    fecha_actual = inicio_intereses
-
-    while fecha_actual <= final_intereses:
-        # Obtener primer día del mes actual
-        primer_dia_mes = fecha_actual.replace(day=1)
-        
-        # Calcular último día del mes
-        if primer_dia_mes.month == 12:
-            ultimo_dia_mes = primer_dia_mes.replace(day=31)
-        else:
-            ultimo_dia_mes = primer_dia_mes.replace(month=primer_dia_mes.month + 1, day=1) - datetime.timedelta(days=1)
-        
-        
-        if ultimo_dia_mes > final_intereses:
-            ultimo_dia_mes = final_intereses
-        
-        # Contar días en este período
-        dias_en_periodo = (ultimo_dia_mes - fecha_actual).days + 1
-        
-        # Obtener tasa del mes
-        mes_str = primer_dia_mes.strftime('%m')
-        ano_str = str(primer_dia_mes.year)
-        tasa_obj = tasas_interes.objects.filter(mes=mes_str, ano=ano_str).first()
-        
-        if tasa_obj:
-            tasa_porcentaje = float(tasa_obj.value)
-            
-            interes_periodo = (impuesto_final * tasa_porcentaje / 100 / 360) * dias_en_periodo
-            total_intereses_mensual += Decimal(str(interes_periodo))
-        
-        
-        fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
-
-    intereses = total_intereses_mensual  # o total_intereses
     multa = Decimal('0.01')
     multa = 0.01
 
@@ -1548,43 +1367,8 @@ def calculo_periodo_2019(data):
 
         recargo_final = recargos
 
-    inicio_intereses = datetime.date(2019, 4, 1)
-    final_intereses = datetime.date.today()
-    
-    total_intereses_mensual = Decimal('0')
-    fecha_actual = inicio_intereses
-    
-    while fecha_actual <= final_intereses:
-        primer_dia_mes = fecha_actual.replace(day=1)
-        
-        # Calcular último día del mes
-        if primer_dia_mes.month == 12:
-            ultimo_dia_mes = primer_dia_mes.replace(day=31)
-        else:
-            ultimo_dia_mes = primer_dia_mes.replace(month=primer_dia_mes.month + 1, day=1) - datetime.timedelta(days=1)
-        
-        if ultimo_dia_mes > final_intereses:
-            ultimo_dia_mes = final_intereses
-        
-        dias_en_periodo = (ultimo_dia_mes - fecha_actual).days + 1
-        
-        # OBTENER MES COMO NÚMERO ENTERO (NO STRING)
-        mes_num = fecha_actual.month  # 1, 2, 3... 12
-        ano_num = fecha_actual.year    # 2025, 2024, etc.
-        
-        # Filtrar con números enteros
-        tasa_obj = tasas_interes.objects.filter(mes=mes_num, ano=ano_num).last()
-        
-        if tasa_obj:
-            tasa_porcentaje = float(tasa_obj.value)
-            interes_periodo = ((impuesto_final * (tasa_porcentaje / 100)) / 360) * dias_en_periodo
-            total_intereses_mensual += Decimal(str(interes_periodo))
-        else:
-            print(f"⚠️ No se encontró tasa para mes={mes_num}, año={ano_num}")
-        
-        fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
-    
-    intereses = total_intereses_mensual
+    intereses = calcular_intereses(impuesto_final, datetime.date(2019, 4, 1))
+
     multa = 0.01
 
     total = float(impuesto_final) + float(recargo_final) + float(intereses) + float(multa)

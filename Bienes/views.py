@@ -1,8 +1,9 @@
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from django.http import JsonResponse, FileResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
-from .utils import get_empleados_por_area_usuario, get_user_role
-from django.contrib.auth.decorators import login_required
+from .utils import get_empleados_por_area_usuario, get_user_role, es_admin_bienes
+from .etiquetas_service import generar_pdf_etiquetas, queryset_etiquetas_por_area_tipo
+from django.contrib.auth.decorators import login_required, user_passes_test
 from django.views.generic.base import TemplateView
 from reportlab.lib.utils import ImageReader
 from reportlab.lib.colors import HexColor
@@ -23,8 +24,9 @@ import io
 import os
 
 def bienes(request):
-
-    return render(request, 'bienes/bienes.html')
+    return render(request, 'bienes/bienes.html', {
+        'is_admin': es_admin_bienes(request.user),
+    })
 
 def lista_bienes(request):
 
@@ -454,34 +456,44 @@ def add_bien_pd(request):
 
 def editar_bien_pd(request, id):
     asignacion = get_object_or_404(otros_bienes_pd, id=id)
-    bm_original = asignacion.bm  # Guardas el valor original
-    area = asignacion.area
-    worker = asignacion.id_worker
-    
+    is_admin = es_admin_bienes(request.user)
+
     if request.method == 'POST':
-        form = OtroBienPd_form_2(request.POST, instance=asignacion)
-        
+        if is_admin:
+            form = OtroBienPd_edit_form(request.POST, instance=asignacion)
+        else:
+            form = OtroBienPd_form_2(request.POST, instance=asignacion)
+
+        condition_bien = request.POST.get('condition')
+
         if form.is_valid():
             instancia = form.save(commit=False)
-            instancia.bm = bm_original  
-            instancia.area = area
-            instancia.id_worker = worker
-
+            if not is_admin:
+                instancia.bm = asignacion.bm
+                instancia.area = asignacion.area
+                instancia.id_worker = asignacion.id_worker
+            if condition_bien:
+                instancia.condition = condition_bien
             instancia.save()
             messages.success(request, "Bien actualizado correctamente")
-            return redirect('bienes')
+            return redirect('bienes_pd')
         else:
             messages.error(request, "Error al actualizar el bien")
     else:
-        form = OtroBienPd_form(instance=asignacion)
-    
+        form = (
+            OtroBienPd_edit_form(instance=asignacion)
+            if is_admin
+            else OtroBienPd_form_2(instance=asignacion)
+        )
+
     context = {
         'form': form,
-        'bm': bm_original,
-        'area': area,
         'asignacion': asignacion,
+        'is_admin': is_admin,
+        'empleados': get_empleados_por_area_usuario(request.user),
+        'condition_actual': asignacion.condition or 'Bueno',
     }
-    
+
     return render(request, 'bienes/edit_pd.html', context)
 
 def delete_bien_pd(request, id):
@@ -601,420 +613,67 @@ def delete_bien_ci(request, id):
 
 #------------- Formatos PDF -------------#
 
-def etiquetas_bm_pdf(request):
-    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-    
-    if not responsable:
-        buffer = io.BytesIO()
-        p = canvas.Canvas(buffer, pagesize=A4)
-        p.drawString(100, 750, "No se encontraron bienes asignados")
-        p.showPage()
-        p.save()
-        buffer.seek(0)
-        return FileResponse(buffer, as_attachment=True, filename='error.pdf')
-    
-    area = responsable.area.name if responsable.area else "Área Desconocida"
-    bienes_asignados = Bienes_persona.objects.filter(area=responsable.area)
-    
-    # Diccionario de colores por área
-    colores_areas = {
-        "Gerencia de Administración": colors.HexColor('#FF930F'),
-        "Gerencia de Fiscalizacion": colors.HexColor('#EBE412'),
-        "Gerencia de Publicidad": colors.HexColor('#01420D'),
-        "División de Informática": colors.HexColor('#7D807D'),
-        "Div. Calidad de Gest": colors.HexColor('#2B5EED'),
-        "Gerencia de Licores": colors.HexColor('#FF0000'),
-        "Gerencia General": colors.HexColor('#FFFFFF'),
-        "Gerencia de Inmuebles": colors.HexColor('#FF00E5'),
-        "Gerencia Juridica": colors.HexColor('#7F14A6'),
-        "GADT": colors.HexColor('#06D6D6'),
-        "Gerencia de Recaudación": colors.HexColor('#09FF00'),
-        "Departamento de Apostilla": colors.HexColor('#55855C'),
-        "Gerencia de Prensa": colors.HexColor('#6A7507'),
-        "Deposito": colors.HexColor('#5C0902'),
-    }
-    
-    color_area = colores_areas.get(area, colors.HexColor('#CCCCCC'))
-    
+def _etiquetas_pdf_sin_encargado():
     buffer = io.BytesIO()
     p = canvas.Canvas(buffer, pagesize=A4)
-    
-    # Configuración de la página
-    ancho_pagina, alto_pagina = A4
-    margen_izquierdo = 1 * cm
-    margen_superior = alto_pagina - 1.5 * cm
-    margen_derecho = ancho_pagina - 1 * cm
-    
-    ancho_etiqueta = (margen_derecho - margen_izquierdo) / 3 - 0.3 * cm
-    alto_etiqueta = 2.5 * cm  # Reducí la altura porque hay menos información
-    separacion_horizontal = 0.3 * cm
-    separacion_vertical = 0.4 * cm
-    
-    contador = 0
-    pagina_actual = 1
-    logo = ImageReader('static/image/semat_logo_bn.png')
-    
-    
-    def dibujar_etiqueta(p, x, y, bien, color_fondo, area_nombre):
-        p.saveState()
-        
-        # Dibujar rectángulo de fondo
-        p.setFillColor(color_fondo)
-        p.setStrokeColor(colors.black)
-        p.setLineWidth(0.5)
-        p.rect(x, y, ancho_etiqueta, alto_etiqueta, fill=1, stroke=1)
-        
-        # Calcular contraste para el texto
-        brillo = (color_fondo.red * 0.299 + color_fondo.green * 0.587 + color_fondo.blue * 0.114)
-        if brillo > 0.7:
-            color_texto = colors.black
-        else:
-            color_texto = colors.white
-        
-        p.setFillColor(color_texto)
-        
-        # Área (solo el nombre del área del encargado)
-        p.setFont("Helvetica-Bold", 10)
-        p.drawString(x + 4, y + alto_etiqueta - 10, f"{area_nombre.upper()}")
-        
-        # Línea separadora
-        p.setStrokeColor(color_texto)
-        p.line(x + 5, y + alto_etiqueta - 15, x + ancho_etiqueta - 5, y + alto_etiqueta - 15)
-        
-        # Número del bien (BM)
-        p.setFont("Helvetica-Bold", 8)
-        p.drawString(x + 5, y + alto_etiqueta - 68, f"BM: {bien.bm_worker}")
-        
-        # Responsable del bien (nombre del empleado de la tabla Empleado)
-        p.setFont("Helvetica-Bold", 8)
-        nombre_empleado = bien.id_worker.names if bien.id_worker else "No asignado"
-        p.drawString(x + 5, y + 47, f"{nombre_empleado}")
-
-        p.setFillAlpha(0.5)
-        p.drawImage(logo, x + ancho_etiqueta - 160, y + 12, width=150, height=40, mask='auto')
-        
-        p.restoreState()
-    
-    x_actual = margen_izquierdo
-    y_actual = margen_superior - alto_etiqueta
-    
-    for idx, bien in enumerate(bienes_asignados):
-        columna = contador % 3
-        fila = (contador // 3) % 6
-        
-        if columna == 0:
-            x_actual = margen_izquierdo
-        elif columna == 1:
-            x_actual = margen_izquierdo + ancho_etiqueta + separacion_horizontal
-        else:
-            x_actual = margen_izquierdo + (ancho_etiqueta + separacion_horizontal) * 2
-        
-        y_actual = margen_superior - alto_etiqueta - (fila * (alto_etiqueta + separacion_vertical))
-        
-        dibujar_etiqueta(p, x_actual, y_actual, bien, color_area, area)
-        
-        contador += 1
-        
-        if contador % 18 == 0 and idx < len(bienes_asignados) - 1:
-            p.setFont("Helvetica", 8)
-            p.setFillColor(colors.grey)
-            p.drawString(ancho_pagina - 50, 20, f"Página {pagina_actual}")
-            pagina_actual += 1
-            p.showPage()
-            contador = 0
-            p.setFillColor(color_area)
-    
-    # Agregar número de página en la última página
-    p.setFont("Helvetica", 8)
-    p.setFillColor(colors.grey)
-    p.drawString(ancho_pagina - 50, 20, f"Página {pagina_actual}")
-    
-    from datetime import datetime
-    fecha_actual = datetime.now().strftime("%d/%m/%Y %H:%M")
-    p.setFont("Helvetica", 7)
-    p.drawString(margen_izquierdo, 20, f"Generado: {fecha_actual} | Área: {area}")
-    
+    p.drawString(100, 750, "No se encontraron bienes asignados")
     p.showPage()
     p.save()
-    
     buffer.seek(0)
-    return FileResponse(buffer, as_attachment=True, filename=f'etiquetas_{area}_{fecha_actual.replace("/", "-").replace(" ", "_").replace(":", "-")}.pdf')
+    return FileResponse(buffer, as_attachment=True, filename='error.pdf')
+
+
+def _file_response_etiquetas(bienes_qs, area_nombre, bm_attr):
+    buffer, fecha_actual = generar_pdf_etiquetas(bienes_qs, area_nombre, bm_attr)
+    safe_area = area_nombre.replace('/', '-').replace(' ', '_')
+    safe_fecha = fecha_actual.replace("/", "-").replace(" ", "_").replace(":", "-")
+    return FileResponse(
+        buffer,
+        as_attachment=True,
+        filename=f'etiquetas_{safe_area}_{safe_fecha}.pdf',
+    )
+
+
+@user_passes_test(es_admin_bienes)
+def etiquetas_panel(request):
+    areas = Departamento.objects.all().order_by('name')
+    return render(request, 'bienes/etiquetas.html', {'areas': areas})
+
+
+@user_passes_test(es_admin_bienes)
+def etiquetas_descargar(request):
+    area_id = request.GET.get('area')
+    tipo = request.GET.get('tipo')
+    if not area_id or not tipo:
+        return HttpResponse("Faltan parámetros requeridos (area, tipo)", status=400)
+    area = get_object_or_404(Departamento, id=area_id)
+    bienes_qs, bm_attr = queryset_etiquetas_por_area_tipo(area, tipo)
+    if bienes_qs is None:
+        return HttpResponse("Tipo de bien no válido", status=400)
+    return _file_response_etiquetas(bienes_qs, area.name, bm_attr)
+
+
+def _etiquetas_pdf_encargado(request, tipo):
+    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
+    if not responsable:
+        return _etiquetas_pdf_sin_encargado()
+    area = responsable.area
+    bienes_qs, bm_attr = queryset_etiquetas_por_area_tipo(area, tipo)
+    area_nombre = area.name if area else "Área Desconocida"
+    return _file_response_etiquetas(bienes_qs, area_nombre, bm_attr)
+
+
+def etiquetas_bm_pdf(request):
+    return _etiquetas_pdf_encargado(request, 'bm')
+
 
 def etiquetas_ci_pdf(request):
-    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-    
-    if not responsable:
-        buffer = io.BytesIO()
-        p = canvas.Canvas(buffer, pagesize=A4)
-        p.drawString(100, 750, "No se encontraron bienes asignados")
-        p.showPage()
-        p.save()
-        buffer.seek(0)
-        return FileResponse(buffer, as_attachment=True, filename='error.pdf')
-    
-    area = responsable.area.name if responsable.area else "Área Desconocida"
-    bienes_asignados = otros_bienes_ci.objects.filter(area=responsable.area)
-    
-    # Diccionario de colores por área
-    colores_areas = {
-        "Gerencia de Administración": colors.HexColor('#FF930F'),
-        "Gerencia de Fiscalizacion": colors.HexColor('#EBE412'),
-        "Gerencia de Publicidad": colors.HexColor('#01420D'),
-        "División de Informática": colors.HexColor('#7D807D'),
-        "Div. Calidad de Gest": colors.HexColor('#2B5EED'),
-        "Gerencia de Licores": colors.HexColor('#FF0000'),
-        "Gerencia General": colors.HexColor('#FFFFFF'),
-        "Gerencia de Inmuebles": colors.HexColor('#FF00E5'),
-        "Gerencia Juridica": colors.HexColor('#7F14A6'),
-        "GADT": colors.HexColor('#06D6D6'),
-        "Gerencia de Recaudación": colors.HexColor('#09FF00'),
-        "Departamento de Apostilla": colors.HexColor('#55855C'),
-        "Gerencia de Prensa": colors.HexColor('#6A7507'),
-        "Deposito": colors.HexColor('#5C0902'),
-    }
-    
-    color_area = colores_areas.get(area, colors.HexColor('#CCCCCC'))
-    
-    buffer = io.BytesIO()
-    p = canvas.Canvas(buffer, pagesize=A4)
-    
-    # Configuración de la página
-    ancho_pagina, alto_pagina = A4
-    margen_izquierdo = 1 * cm
-    margen_superior = alto_pagina - 1.5 * cm
-    margen_derecho = ancho_pagina - 1 * cm
-    
-    ancho_etiqueta = (margen_derecho - margen_izquierdo) / 3 - 0.3 * cm
-    alto_etiqueta = 2.5 * cm  # Reducí la altura porque hay menos información
-    separacion_horizontal = 0.3 * cm
-    separacion_vertical = 0.4 * cm
-    
-    contador = 0
-    pagina_actual = 1
-    logo = ImageReader('static/image/semat_logo_bn.png')
-    
-    def dibujar_etiqueta(p, x, y, bien, color_fondo, area_nombre):
-        p.saveState()
-        
-        # Dibujar rectángulo de fondo
-        p.setFillColor(color_fondo)
-        p.setStrokeColor(colors.black)
-        p.setLineWidth(0.5)
-        p.rect(x, y, ancho_etiqueta, alto_etiqueta, fill=1, stroke=1)
-        
-        # Calcular contraste para el texto
-        brillo = (color_fondo.red * 0.299 + color_fondo.green * 0.587 + color_fondo.blue * 0.114)
-        if brillo > 0.7:
-            color_texto = colors.black
-        else:
-            color_texto = colors.white
-        
-        p.setFillColor(color_texto)
-        
-        # Área (solo el nombre del área del encargado)
-        p.setFont("Helvetica-Bold", 10)
-        p.drawString(x + 4, y + alto_etiqueta - 10, f"{area_nombre.upper()}")
-        
-        # Línea separadora
-        p.setStrokeColor(color_texto)
-        p.line(x + 5, y + alto_etiqueta - 15, x + ancho_etiqueta - 5, y + alto_etiqueta - 15)
-        
-        # Número del bien (BM)
-        p.setFont("Helvetica-Bold", 8)
-        p.drawString(x + 5, y + alto_etiqueta - 68, f"{bien.bm}")
-        
-        # Responsable del bien (nombre del empleado de la tabla Empleado)
-        p.setFont("Helvetica-Bold", 8)
-        nombre_empleado = bien.id_worker.names if bien.id_worker else "No asignado"
-        p.drawString(x + 5, y + 47, f"{nombre_empleado}")
+    return _etiquetas_pdf_encargado(request, 'ci')
 
-        p.setFillAlpha(0.5)
-        p.drawImage(logo, x + ancho_etiqueta - 160, y + 12, width=150, height=40, mask='auto')
-        
-        p.restoreState()
-    
-    x_actual = margen_izquierdo
-    y_actual = margen_superior - alto_etiqueta
-    
-    for idx, bien in enumerate(bienes_asignados):
-        columna = contador % 3
-        fila = (contador // 3) % 6
-        
-        if columna == 0:
-            x_actual = margen_izquierdo
-        elif columna == 1:
-            x_actual = margen_izquierdo + ancho_etiqueta + separacion_horizontal
-        else:
-            x_actual = margen_izquierdo + (ancho_etiqueta + separacion_horizontal) * 2
-        
-        y_actual = margen_superior - alto_etiqueta - (fila * (alto_etiqueta + separacion_vertical))
-        
-        dibujar_etiqueta(p, x_actual, y_actual, bien, color_area, area)
-        
-        contador += 1
-        
-        if contador % 18 == 0 and idx < len(bienes_asignados) - 1:
-            p.setFont("Helvetica", 8)
-            p.setFillColor(colors.grey)
-            p.drawString(ancho_pagina - 50, 20, f"Página {pagina_actual}")
-            pagina_actual += 1
-            p.showPage()
-            contador = 0
-            p.setFillColor(color_area)
-    
-    # Agregar número de página en la última página
-    p.setFont("Helvetica", 8)
-    p.setFillColor(colors.grey)
-    p.drawString(ancho_pagina - 50, 20, f"Página {pagina_actual}")
-    
-    from datetime import datetime
-    fecha_actual = datetime.now().strftime("%d/%m/%Y %H:%M")
-    p.setFont("Helvetica", 7)
-    p.drawString(margen_izquierdo, 20, f"Generado: {fecha_actual} | Área: {area}")
-    
-    p.showPage()
-    p.save()
-    
-    buffer.seek(0)
-    return FileResponse(buffer, as_attachment=True, filename=f'etiquetas_{area}_{fecha_actual.replace("/", "-").replace(" ", "_").replace(":", "-")}.pdf')
 
 def etiquetas_pd_pdf(request):
-    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-    
-    if not responsable:
-        buffer = io.BytesIO()
-        p = canvas.Canvas(buffer, pagesize=A4)
-        p.drawString(100, 750, "No se encontraron bienes asignados")
-        p.showPage()
-        p.save()
-        buffer.seek(0)
-        return FileResponse(buffer, as_attachment=True, filename='error.pdf')
-    
-    area = responsable.area.name if responsable.area else "Área Desconocida"
-    bienes_asignados = otros_bienes_pd.objects.filter(area=responsable.area)
-    
-    # Diccionario de colores por área
-    colores_areas = {
-        "Gerencia de Administración": colors.HexColor('#FF930F'),
-        "Gerencia de Fiscalizacion": colors.HexColor('#EBE412'),
-        "Gerencia de Publicidad": colors.HexColor('#01420D'),
-        "División de Informática": colors.HexColor('#7D807D'),
-        "Div. Calidad de Gest": colors.HexColor('#2B5EED'),
-        "Gerencia de Licores": colors.HexColor('#FF0000'),
-        "Gerencia General": colors.HexColor('#FFFFFF'),
-        "Gerencia de Inmuebles": colors.HexColor('#FF00E5'),
-        "Gerencia Juridica": colors.HexColor('#7F14A6'),
-        "GADT": colors.HexColor('#06D6D6'),
-        "Gerencia de Recaudación": colors.HexColor('#09FF00'),
-        "Departamento de Apostilla": colors.HexColor('#55855C'),
-        "Gerencia de Prensa": colors.HexColor('#6A7507'),
-        "Deposito": colors.HexColor('#5C0902'),
-    }
-    
-    color_area = colores_areas.get(area, colors.HexColor('#CCCCCC'))
-    
-    buffer = io.BytesIO()
-    p = canvas.Canvas(buffer, pagesize=A4)
-    
-    # Configuración de la página
-    ancho_pagina, alto_pagina = A4
-    margen_izquierdo = 1 * cm
-    margen_superior = alto_pagina - 1.5 * cm
-    margen_derecho = ancho_pagina - 1 * cm
-    
-    ancho_etiqueta = (margen_derecho - margen_izquierdo) / 3 - 0.3 * cm
-    alto_etiqueta = 2.5 * cm  # Reducí la altura porque hay menos información
-    separacion_horizontal = 0.3 * cm
-    separacion_vertical = 0.4 * cm
-    
-    contador = 0
-    pagina_actual = 1
-    logo = ImageReader('static/image/semat_logo_bn.png')
-    
-    def dibujar_etiqueta(p, x, y, bien, color_fondo, area_nombre):
-        p.saveState()
-        
-        # Dibujar rectángulo de fondo
-        p.setFillColor(color_fondo)
-        p.setStrokeColor(colors.black)
-        p.setLineWidth(0.5)
-        p.rect(x, y, ancho_etiqueta, alto_etiqueta, fill=1, stroke=1)
-        
-        # Calcular contraste para el texto
-        brillo = (color_fondo.red * 0.299 + color_fondo.green * 0.587 + color_fondo.blue * 0.114)
-        if brillo > 0.7:
-            color_texto = colors.black
-        else:
-            color_texto = colors.white
-        
-        p.setFillColor(color_texto)
-        
-        # Área (solo el nombre del área del encargado)
-        p.setFont("Helvetica-Bold", 10)
-        p.drawString(x + 4, y + alto_etiqueta - 10, f"{area_nombre.upper()}")
-        
-        # Línea separadora
-        p.setStrokeColor(color_texto)
-        p.line(x + 5, y + alto_etiqueta - 15, x + ancho_etiqueta - 5, y + alto_etiqueta - 15)
-        
-        # Número del bien (BM)
-        p.setFont("Helvetica-Bold", 8)
-        p.drawString(x + 5, y + alto_etiqueta - 68, f"{bien.bm}")
-        
-        # Responsable del bien (nombre del empleado de la tabla Empleado)
-        p.setFont("Helvetica-Bold", 8)
-        nombre_empleado = bien.id_worker.names if bien.id_worker else "No asignado"
-        p.drawString(x + 5, y + 47, f"{nombre_empleado}")
+    return _etiquetas_pdf_encargado(request, 'pd')
 
-        p.setFillAlpha(0.5)
-        p.drawImage(logo, x + ancho_etiqueta - 160, y + 12, width=150, height=40, mask='auto')
-        
-        p.restoreState()
-    
-    x_actual = margen_izquierdo
-    y_actual = margen_superior - alto_etiqueta
-    
-    for idx, bien in enumerate(bienes_asignados):
-        columna = contador % 3
-        fila = (contador // 3) % 6
-        
-        if columna == 0:
-            x_actual = margen_izquierdo
-        elif columna == 1:
-            x_actual = margen_izquierdo + ancho_etiqueta + separacion_horizontal
-        else:
-            x_actual = margen_izquierdo + (ancho_etiqueta + separacion_horizontal) * 2
-        
-        y_actual = margen_superior - alto_etiqueta - (fila * (alto_etiqueta + separacion_vertical))
-        
-        dibujar_etiqueta(p, x_actual, y_actual, bien, color_area, area)
-        
-        contador += 1
-        
-        if contador % 18 == 0 and idx < len(bienes_asignados) - 1:
-            p.setFont("Helvetica", 8)
-            p.setFillColor(colors.grey)
-            p.drawString(ancho_pagina - 50, 20, f"Página {pagina_actual}")
-            pagina_actual += 1
-            p.showPage()
-            contador = 0
-            p.setFillColor(color_area)
-    
-    # Agregar número de página en la última página
-    p.setFont("Helvetica", 8)
-    p.setFillColor(colors.grey)
-    p.drawString(ancho_pagina - 50, 20, f"Página {pagina_actual}")
-    
-    from datetime import datetime
-    fecha_actual = datetime.now().strftime("%d/%m/%Y %H:%M")
-    p.setFont("Helvetica", 7)
-    p.drawString(margen_izquierdo, 20, f"Generado: {fecha_actual} | Área: {area}")
-    
-    p.showPage()
-    p.save()
-    
-    buffer.seek(0)
-    return FileResponse(buffer, as_attachment=True, filename=f'etiquetas_{area}_{fecha_actual.replace("/", "-").replace(" ", "_").replace(":", "-")}.pdf')
 
 def rpu_pdf(request):
 

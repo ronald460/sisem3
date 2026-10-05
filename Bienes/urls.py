@@ -20,6 +20,8 @@ urlpatterns = [
 
     #------------- Formatos PDF -------------#
 
+    path('etiquetas/', views.etiquetas_panel, name='etiquetas_panel'),
+    path('etiquetas/descargar/', views.etiquetas_descargar, name='etiquetas_descargar'),
     path('etiquetas_bm_pdf/', views.etiquetas_bm_pdf, name='etiquetas_bm'),
     path('etiquetas_ci_pdf/', views.etiquetas_ci_pdf, name='etiquetas_ci'),
     path('etiquetas_pd_pdf/', views.etiquetas_pd_pdf, name='etiquetas_pd'),

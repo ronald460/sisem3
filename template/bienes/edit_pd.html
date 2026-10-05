@@ -23,7 +23,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
       rel="stylesheet"
     />
-    <title>Bienes-pd</title>
+    <title>Editar bien P.D.</title>
   </head>
   <body>
     {% if user.is_authenticated == 0 %}
@@ -37,17 +37,49 @@
       });
     </script>
     {% endfor %} {% endif %} {% include 'header.html' %}
+    <h1 class="title px-3 pt-3">Editar procedencia desconocida</h1>
     <form method="post">
       {% csrf_token %}
 
-      <div class="parent">
+      <div class="parent parent-edit-pd">
         <div class="div1">
           <h6>Area</h6>
-          <input type="text" class="form-control" value="{{area}}" disabled />
+          {% if is_admin %}
+          {{ form.area }}
+          {% else %}
+          <input
+            type="text"
+            class="form-control"
+            value="{{ asignacion.area.name }}"
+            disabled
+          />
+          {% endif %}
+        </div>
+        <div class="div-bm">
+          <h6>Bm</h6>
+          {% if is_admin %}
+          {{ form.bm }}
+          {% else %}
+          <input
+            type="text"
+            class="form-control"
+            value="{{ asignacion.bm }}"
+            disabled
+          />
+          {% endif %}
         </div>
         <div class="div2">
-          <h6>Bm</h6>
-          <input type="text" class="form-control" value="{{bm}}" disabled />
+          <h6>Funcionario</h6>
+          {% if is_admin %}
+          {{ form.id_worker }}
+          {% else %}
+          <input
+            type="text"
+            class="form-control"
+            value="{% if asignacion.id_worker %}{{ asignacion.id_worker.names }}{% else %}—{% endif %}"
+            disabled
+          />
+          {% endif %}
         </div>
         <div class="div3">
           <h6>Serial</h6>
@@ -56,8 +88,8 @@
         <div class="div4">
           <h6>Condicion</h6>
           <select name="condition" class="form-select" required>
-            <option value="Bueno">Bueno</option>
-            <option value="Dañado">Dañado</option>
+            <option value="Bueno" {% if condition_actual == 'Bueno' %}selected{% endif %}>Bueno</option>
+            <option value="Dañado" {% if condition_actual == 'Dañado' %}selected{% endif %}>Dañado</option>
           </select>
         </div>
         <div class="div5">
@@ -72,17 +104,22 @@
           <button class="btn btn-primary" type="submit">Guardar</button>
         </div>
         <div class="div8">
-          <a href="{% url 'home' %}" class="btn btn-secondary">Cancelar</a>
+          <a href="{% url 'bienes_pd' %}" class="btn btn-secondary">Cancelar</a>
         </div>
       </div>
     </form>
+    <style>
+      .parent-edit-pd .div-bm {
+        grid-column: span 1 / span 1;
+      }
+    </style>
     <script>
       window.addEventListener("pageshow", function (event) {
         if (
           event.persisted ||
           performance.getEntriesByType("navigation")[0].type === "back_forward"
         ) {
-          window.location.href = "{% url 'home' %}";
+          window.location.href = "{% url 'bienes_pd' %}";
         }
       });
     </script>
