@@ -5,6 +5,6 @@ window.addEventListener("pageshow", function (event) {
     event.persisted ||
     performance.getEntriesByType("navigation")[0].type === "back_forward"
   ) {
-    window.location.href = "{% url 'home' %}";
+    window.location.href = "/home";
   }
 });

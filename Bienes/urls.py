@@ -16,6 +16,7 @@ urlpatterns = [
     path('delete_bien_pd/<int:id>/', views.delete_bien_pd, name='delete_bien_pd'),
     path('bienes_ci/', views.bienes_ci, name='bienes_ci'),
     path('add_bien_ci/', views.add_bien_ci, name='add_bien_ci'),
+    path('edit_bien_ci/<int:id>/', views.editar_bien_ci, name='edit_bien_ci'),
     path('delete_bien_ci/<int:id>/', views.delete_bien_ci, name='delete_bien_ci'),
 
     #------------- Formatos PDF -------------#

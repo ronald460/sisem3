@@ -1020,7 +1020,11 @@ html.dark .dt-container .dt-paging .dt-paging-button:active {
 }
 
 .btn-etiq {
-  background-color: #99a0a1;
+  background-color: #0f766e;
+}
+
+.btn-etiq:hover {
+  background-color: #115e59;
 }
 
 .table-options {

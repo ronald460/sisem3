@@ -1,5 +1,6 @@
 from django.views.decorators.cache import never_cache
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.shortcuts import render, redirect, get_object_or_404
 from Bienes.utils import get_user_role
 from django.http import JsonResponse
@@ -89,9 +90,10 @@ def obtener_tasas_fallback():
         'euro': "No disponible",
     }
 
+@login_required
 def Home(request):
     empleados = Empleado.objects.all().count()
-    bienes = Bienes.objects.filter(activo = 'True').count()
+    bienes = Bienes.objects.filter(activo=True).count()
     
 
 
@@ -112,6 +114,7 @@ def Home(request):
     }
     return render(request, 'home.html', context)
 
+@login_required
 def Funcionarios(request):
 
     return render(request,"administracion/funcionarios.html")
@@ -183,7 +186,7 @@ def crear_funcionario(request):
         if not request.user.is_superuser and responsable:
             # Crear una copia mutable de POST
             post_data = request.POST.copy()
-            post_data['area'] = responsable.area
+            post_data['area'] = responsable.area_id
             formulario = EmpleadoForm(post_data)
         else:
             formulario = EmpleadoForm(request.POST)
@@ -209,6 +212,7 @@ def crear_funcionario(request):
         }
         return render(request, 'administracion/new_func.html', context)
     
+@login_required
 def profile(request, id):
     hoy = date.today()
 
@@ -232,21 +236,19 @@ def profile(request, id):
     
     return render(request, 'profile.html', context)
 
+@login_required
 def editar_funcionario(request, id):
     empleado = get_object_or_404(Empleado, id=id)
     usuario_actual = request.user
     responsable = encargado_bienes.objects.filter(id_worker=usuario_actual).first()
     
     if request.method == 'POST':
-        formulario = EmpleadoForm(request.POST, instance=empleado)
-
         if not request.user.is_superuser and responsable:
-            # Crear una copia mutable de POST
             post_data = request.POST.copy()
-            post_data['area'] = responsable.area
-            formulario = EmpleadoForm(post_data)
+            post_data['area'] = responsable.area_id
+            formulario = EmpleadoForm(post_data, instance=empleado)
         else:
-            formulario = EmpleadoForm(request.POST)
+            formulario = EmpleadoForm(request.POST, instance=empleado)
 
         if formulario.is_valid():
             formulario.save()
@@ -263,9 +265,10 @@ def editar_funcionario(request, id):
     }
     return render(request, 'administracion/edit_func.html', context)
 
+@login_required
+@require_POST
 def eliminar_funcionario(request, id):
-
-    empleado = Empleado.objects.get(id=id)
+    empleado = get_object_or_404(Empleado, id=id)
     empleado.delete()
     messages.success(request, 'Empleado eliminado exitosamente')
     return redirect('funcionarios')

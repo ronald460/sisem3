@@ -1,23 +1,11 @@
 {% load static %}
 <!doctype html>
 <html lang="es">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="stylesheet" href="{% static 'css/home.css' %}" />
+    <head>
+    {% include "includes/head_common.html" %}
     <link rel="stylesheet" href="{% static 'css/report/bienes.css' %}" />
     <link rel="stylesheet" href="{% static 'css/sweetalert.min.css' %}" />
-    <script src="/static/js/datatables.js"></script>
-    <script src="/static/js/sweetalert.min.js"></script>
-    <script src="/static/js/jquery-3.7.0.min.js"></script>
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
-      rel="stylesheet"
-    />
+    <script src="{% static 'js/sweetalert.min.js' %}"></script>
     <title>Reporte Bienes</title>
   </head>
   <body>
@@ -34,7 +22,7 @@
     {% endfor %} {% endif %} {% include 'header.html' %}
     <h1 class="title">Reporte de Bienes</h1>
     <form action="{% url 'export_bienes_excel' %}" method="GET">
-      <div class="container">
+      <div class="form-grid">
         <div class="condicion">
           <label for="">Seleccione un Status:</label>
           <select name="status" id="status" class="form-select">

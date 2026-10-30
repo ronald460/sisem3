@@ -1,4 +1,5 @@
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, get_object_or_404, redirect
 from django.http import JsonResponse, FileResponse
 from reportlab.lib.pagesizes import A4, landscape
@@ -18,9 +19,11 @@ import io
 import re
 
 
+@login_required
 def calcutations(request):
     return render(request, 'inmueble/calcutations.html')
 
+@login_required
 def list_calcutations(request):
 
     entity = calculations.objects.all()
@@ -36,6 +39,39 @@ def list_calcutations(request):
             ]
     return JsonResponse({'data':data}, safe=False)
 
+def _float_param(request, name, default=0.0):
+    raw = (request.GET.get(name) or '').strip().replace(',', '.')
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _anios_calculo():
+    anio_actual = datetime.date.today().year
+    return list(range(anio_actual, 2018, -1))
+
+
+def _resolver_calculo(anio_str):
+    conocidos = {
+        '2019': calculo_periodo_2019,
+        '2020': calculo_periodo_2020,
+        '2021': calculo_periodo_2021,
+        '2022': calculo_periodo_2022,
+        '2023': calculo_periodo_2023,
+        '2024': calculo_periodo_2024,
+        '2025': calculo_periodo_2025,
+    }
+    if anio_str in conocidos:
+        return conocidos[anio_str]
+    if anio_str.isdigit() and int(anio_str) >= 2025:
+        return lambda data: _calculo_periodo_euro_simple(data, int(anio_str))
+    return None
+
+
+@login_required
 def add_calcutations(request):
 
     if request.method == 'POST' and 'imprimir_pdf' in request.POST:
@@ -46,31 +82,23 @@ def add_calcutations(request):
         if resultados_por_periodo:
             return generar_pdf_impuestos(resultados_por_periodo, cod_sap, cod_cast)
 
-    sector = request.GET.get('sector')
     typo_1 = request.GET.get('typo_1')
     typo_2 = request.GET.get('typo_2')
+    sector_param = request.GET.get('sector')
 
-    m_sector_str = request.GET.get('m_sect', '0')
-    m_sector_str = m_sector_str.replace(',', '.')
-    m_sector = float(m_sector_str)
-    
-    m_typo_1_str = request.GET.get('m_typo_1', '0')
-    m_typo_1_str = m_typo_1_str.replace(',', '.')
-    m_typo_1 = float(m_typo_1_str)
-    
-    m_typo_2_str = request.GET.get('m_typo_2', '0')
-    m_typo_2_str = m_typo_2_str.replace(',', '.')
-    m_typo_2 = float(m_typo_2_str)
+    m_sector = _float_param(request, 'm_sect')
+    m_typo_1 = _float_param(request, 'm_typo_1')
+    m_typo_2 = _float_param(request, 'm_typo_2')
 
-    periodo = request.GET.get('periodo')
     cod_sap = request.GET.get('cod_sap')
     cod_cast = request.GET.get('cod_cast')
     periodos = request.GET.getlist('periodos')
+    anio_actual = datetime.date.today().year
 
     data = {
                 'typo_1': typo_1,
                 'typo_2': typo_2,
-                'sector': sector,
+                'sector': sector_param,
                 'm_sector': m_sector,
                 'm_typo_1': m_typo_1,
                 'm_typo_2': m_typo_2
@@ -79,44 +107,9 @@ def add_calcutations(request):
     resultados_por_periodo = {}
 
     for p in periodos:
-
-        if p == '2019':
-
-            resultado = calculo_periodo_2019(data)
-            resultados_por_periodo['2019'] = resultado
-            print ('estos son los resultado', resultado)
-
-        if p == '2020':
-
-            resultado = calculo_periodo_2020(data)
-            resultados_por_periodo['2020'] = resultado
-            print ('estos son los resultado', resultado)
-
-        if p == '2021':
-
-            resultado = calculo_periodo_2021(data)
-            resultados_por_periodo['2021'] = resultado
-            print ('estos son los resultado', resultado)
-
-        if p == '2022':
-            resultado = calculo_periodo_2022(data)
-            resultados_por_periodo['2022'] = resultado
-            print ('estos son los resultado', resultado)
-
-        if p == '2023':
-            resultado = calculo_periodo_2023(data)
-            resultados_por_periodo['2023'] = resultado
-            print ('estos son los resultado', resultado)
-
-        if p == '2024':
-            resultado = calculo_periodo_2024(data)
-            resultados_por_periodo['2024'] = resultado
-            print ('estos son los resultado', resultado)
-
-        if p == '2025':
-            resultado = calculo_periodo_2025(data)
-            resultados_por_periodo['2025'] = resultado
-            print ('estos son los resultado', resultado)
+        fn = _resolver_calculo(str(p))
+        if fn:
+            resultados_por_periodo[str(p)] = fn(data)
 
     request.session['resultados_temporales'] = resultados_por_periodo
 
@@ -124,13 +117,17 @@ def add_calcutations(request):
     return render(request, 'inmueble/add_calc.html', {
         'resultados': resultados_por_periodo,
         'cod_sap': cod_sap,
-        'cod_cast': cod_cast
+        'cod_cast': cod_cast,
+        'anios': _anios_calculo(),
+        'anio_actual': anio_actual,
     })
 
 
+@login_required
 def solic_remi_h(request):
     return render(request, 'inmueble/solic_remi.html')
 
+@login_required
 def list_solic_remi(request):
 
     entity = solic_remi.objects.all()
@@ -149,6 +146,7 @@ def list_solic_remi(request):
             ]
     return JsonResponse({'data':data}, safe=False)
 
+@login_required
 def add_solic_remi(request):
     if request.method == 'POST':
         form = solic_remi_form(request.POST)
@@ -165,6 +163,7 @@ def add_solic_remi(request):
     return render(request, 'inmueble/add_solic_remi.html', {'form': form})
 
 
+@login_required
 def edit_solic_remi(request, id):
 
     remi = get_object_or_404(solic_remi, id = id)
@@ -286,6 +285,7 @@ def generar_pdf_impuestos(resultados, cod_sap="", cod_cast=""):
     return FileResponse(buffer, as_attachment=True, filename=f'calculo_impuestos_{datetime.now().strftime("%Y%m%d_%H%M%S")}.pdf')
 
 
+@login_required
 def remision_pdf(request, id):
     # Aquí iría la lógica para generar el PDF de remisión
 
@@ -769,6 +769,66 @@ def remision_pdf(request, id):
 
 #- Funciones de cálculo por período
 
+def _valor_euro():
+    v_euro = euro.objects.last()
+    if not v_euro or v_euro.valor is None:
+        return 0.0
+    return float(v_euro.valor)
+
+
+def _valor_or_zero(obj):
+    if obj is None or obj.value is None:
+        return 0.0
+    return float(obj.value)
+
+
+def _formatear_montos(impuesto, recargos, intereses, multa, total):
+    formatted_impuesto = f"{impuesto:.2f}"
+    formatted_recargos = f"{recargos:.2f}"
+    formatted_intereses = f"{intereses:.2f}"
+    formatted_multa = f"{multa:.2f}"
+    formatted_total = f"{total:.2f}"
+
+    def partes(valor):
+        if '.' in valor:
+            return valor.split('.')
+        return valor, '00'
+
+    entero, decimal = partes(formatted_impuesto)
+    entero_recargos, decimal_recargos = partes(formatted_recargos)
+    entero_intereses, decimal_intereses = partes(formatted_intereses)
+    entero_multa, decimal_multa = partes(formatted_multa)
+    entero_total, decimal_total = partes(formatted_total)
+
+    return {
+        'tax': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)},{decimal}",
+        'recar': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)},{decimal_recargos}",
+        'inter': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)},{decimal_intereses}",
+        'mult': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)},{decimal_multa}",
+        'total': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)},{decimal_total}",
+    }
+
+
+def _calculo_periodo_euro_simple(data, anio, factor_moneda=1, multa_factor=10):
+    valor_moneda = _valor_euro() * factor_moneda
+    period = str(anio)
+
+    val_sector = sector.objects.filter(number=data['sector'], period=period).first()
+    val_typo_1 = tipologia.objects.filter(name=data['typo_1'], period=period).first()
+    val_typo_2 = tipologia.objects.filter(name=data['typo_2'], period=period).first()
+
+    tarifa_sector = (_valor_or_zero(val_sector) * valor_moneda * data['m_sector']) / 100
+    tarifa_typo_1 = (_valor_or_zero(val_typo_1) * valor_moneda * data['m_typo_1']) / 100
+    tarifa_typo_2 = (_valor_or_zero(val_typo_2) * valor_moneda * data['m_typo_2']) / 100
+
+    impuesto = float(tarifa_sector + tarifa_typo_1 + tarifa_typo_2)
+    recargos = float(impuesto * 0.12)
+    intereses = calcular_intereses(impuesto, datetime.date(anio, 4, 1))
+    multa = float(valor_moneda * multa_factor)
+    total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
+    return _formatear_montos(impuesto, recargos, intereses, multa, total)
+
+
 def calcular_intereses(impuesto_base, fecha_inicio, fecha_fin=None):
     if fecha_fin is None:
         fecha_fin = datetime.date.today()
@@ -801,8 +861,6 @@ def calcular_intereses(impuesto_base, fecha_inicio, fecha_fin=None):
             tasa = Decimal(str(tasa_obj.value))
             interes_periodo = (impuesto * tasa / Decimal('100') / Decimal('360')) * dias_en_periodo
             total += interes_periodo
-        else:
-            print(f"⚠️ No se encontró tasa para mes={primer_dia_mes.month}, año={primer_dia_mes.year}")
 
         fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
 
@@ -810,94 +868,12 @@ def calcular_intereses(impuesto_base, fecha_inicio, fecha_fin=None):
 
 
 def calculo_periodo_2025(data):
+    return _calculo_periodo_euro_simple(data, 2025)
 
-    v_euro = euro.objects.last()
-    valor_moneda = float(v_euro.valor)
-
-    typo_1 = data['typo_1']
-    typo_2 = data['typo_2']
-    sector_1 = data['sector']
-    m_sector = data['m_sector']
-    m_typo_1 = data['m_typo_1']
-    m_typo_2 = data['m_typo_2']
-
-    val_sector = sector.objects.filter(number=sector_1, period='2025').first()
-    val_typo_1 = tipologia.objects.filter(name=typo_1, period='2025').first()
-    val_typo_2 = tipologia.objects.filter(name=typo_2, period='2025').first()
-
-    tarfia_sector = (float(val_sector.value) * float(valor_moneda) * m_sector) / 100
-    
-    tarfia_typo_1 = (float(val_typo_1.value) * float(valor_moneda) * m_typo_1) / 100
-    tarfia_typo_2 = (float(val_typo_2.value) * float(valor_moneda) * m_typo_2) / 100
-    
-    impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
-    recargos = float(impuesto * 0.12)
-
-    intereses = calcular_intereses(impuesto, datetime.date(2025, 4, 1))
-
-    multa = float(valor_moneda * 10)
-
-    total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
-
-    formatted_impuesto = f"{impuesto:.2f}"
-    formatted_recargos = f"{recargos:.2f}"
-    formatted_intereses = f"{intereses:.2f}"
-    formatted_multa = f"{multa:.2f}"
-    formatted_total = f"{total:.2f}"
-
-    if '.' in formatted_impuesto:
-        entero, decimal = formatted_impuesto.split('.')
-    
-    else:
-        entero, decimal = formatted_impuesto, '00'
-
-    if '.' in formatted_recargos:
-        entero_recargos, decimal_recargos = formatted_recargos.split('.')
-    else:
-        entero_recargos, decimal_recargos = formatted_recargos, '00'
-    
-    if '.' in formatted_intereses:
-        entero_intereses, decimal_intereses = formatted_intereses.split('.')
-    else:
-        entero_intereses, decimal_intereses = formatted_intereses, '00'
-
-    if '.' in formatted_multa:
-        entero_multa, decimal_multa = formatted_multa.split('.')
-    else:
-        entero_multa, decimal_multa = formatted_multa, '00'
-
-    if '.' in formatted_total:
-        entero_total, decimal_total = formatted_total.split('.')
-    else:
-        entero_total, decimal_total = formatted_total, '00'
-
-    imp_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)
-    impuesto_formateado = f"{imp_ent_form},{decimal}"
-    
-    rec_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)
-    recargos = f"{rec_ent_form},{decimal_recargos}"
-        
-    int_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)
-    intereses = f"{int_ent_form},{decimal_intereses}"
-
-    mul_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)
-    multa = f"{mul_ent_form},{decimal_multa}"
-
-    total_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)
-    total = f"{total_ent_form},{decimal_total}"
-
-    return {
-        'tax': impuesto_formateado,
-        'recar': recargos,
-        'mult': multa,
-        'inter': intereses,
-        'total': total
-    }
 
 def calculo_periodo_2024(data):
 
-    v_euro = euro.objects.last()
-    valor_moneda = float(v_euro.valor)
+    valor_moneda = _valor_euro()
 
     typo_1 = data['typo_1']
     typo_2 = data['typo_2']
@@ -981,8 +957,7 @@ def calculo_periodo_2024(data):
 
 def calculo_periodo_2023(data):
 
-    v_euro = euro.objects.last()
-    valor_moneda = float(v_euro.valor * 60)
+    valor_moneda = _valor_euro() * 60
 
     typo_1 = data['typo_1']
     typo_2 = data['typo_2']
@@ -1065,8 +1040,7 @@ def calculo_periodo_2023(data):
 
 def calculo_periodo_2022(data):
 
-    v_euro = euro.objects.last()
-    valor_moneda = float(v_euro.valor * 60)
+    valor_moneda = _valor_euro() * 60
 
     typo_1 = data['typo_1']
     typo_2 = data['typo_2']
@@ -1150,8 +1124,7 @@ def calculo_periodo_2022(data):
 
 def calculo_periodo_2021(data):
 
-    v_euro = euro.objects.last()
-    valor_moneda = float(v_euro.valor * 60)
+    valor_moneda = _valor_euro() * 60
 
     typo_1 = data['typo_1']
     typo_2 = data['typo_2']
@@ -1350,11 +1323,6 @@ def calculo_periodo_2019(data):
     
     impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
     impuesto_final = (impuesto/1000000)
-
-    print('tarifa_sector:', tarfia_sector)
-    print('metros de sector:', sector_1)
-    print('m_sector:', m_sector)
-
 
     recargos = float(impuesto_final * 0.12)
     recargo_final = ''

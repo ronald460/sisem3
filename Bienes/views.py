@@ -4,6 +4,8 @@ from django.shortcuts import render, redirect, get_object_or_404
 from .utils import get_empleados_por_area_usuario, get_user_role, es_admin_bienes
 from .etiquetas_service import generar_pdf_etiquetas, queryset_etiquetas_por_area_tipo
 from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.views.decorators.http import require_POST
 from django.views.generic.base import TemplateView
 from reportlab.lib.utils import ImageReader
 from reportlab.lib.colors import HexColor
@@ -16,18 +18,37 @@ from datetime import date, datetime
 from reportlab.lib import colors
 from django.urls import reverse
 from openpyxl import workbook
-from turtle import pd
 import xlwt
 from .models import *
 from .forms import *
 import io
 import os
 
+CONDICIONES_BIEN = ('Bueno', 'Dañado')
+
+
+def _encargado_activo(user):
+    return encargado_bienes.objects.filter(id_worker=user, status=True).first()
+
+
+def _puede_gestionar_bien_pd(user, asignacion):
+    if es_admin_bienes(user):
+        return True
+    rol = get_user_role(user)
+    if isinstance(rol, tuple) and rol[0] == 'encargado_bienes':
+        return asignacion.area_id == rol[1].id
+    if asignacion.id_worker and asignacion.id_worker.user_id == user.id:
+        return True
+    return False
+
+
+@login_required
 def bienes(request):
     return render(request, 'bienes/bienes.html', {
         'is_admin': es_admin_bienes(request.user),
     })
 
+@login_required
 def lista_bienes(request):
 
     entity = Bienes.objects.filter(activo=True)  # Solo bienes activos
@@ -47,21 +68,14 @@ def add_bien(request, id):
 
     empleados = get_empleados_por_area_usuario(request.user)
     bien_fisico = get_object_or_404(Bienes, id=id)
-    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
+    responsable = _encargado_activo(request.user)
     
     is_juridico = False
 
     if responsable and responsable.area.name == "Juridico":
         is_juridico = True
 
-    if request.user.is_superuser:
-        empleados = Empleado.objects.all()
-    else:
-        responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-        if responsable:
-            empleados = Empleado.objects.filter(area=responsable.area)  # Solo su área
-        else:
-            empleados = Empleado.objects.none()
+    is_admin = es_admin_bienes(request.user)
     
     if request.method == 'POST':
         print(f"Datos POST recibidos: {request.POST}")
@@ -115,7 +129,7 @@ def add_bien(request, id):
                 form.instance.bm_worker = bien_fisico.bm
                 form.instance.id_bien = bien_fisico
 
-                if not request.user.is_superuser and responsable:
+                if not is_admin and responsable:
                     form.instance.area = responsable.area
                     print(f"Asignando área automática: {responsable.area}")
                 
@@ -152,7 +166,7 @@ def add_bien(request, id):
                 'responsable': responsable,
                 'empleados': empleados,
                 'is_juridico': is_juridico,
-                'is_admin': request.user.is_superuser,
+                'is_admin': is_admin,
             }
             return render(request, 'bienes/add_bien_det.html', context)
     
@@ -160,7 +174,7 @@ def add_bien(request, id):
         # Método GET (carga inicial)
 
         initial_data = {}
-        if not request.user.is_superuser and responsable:
+        if not is_admin and responsable:
             initial_data['area'] = responsable.area
 
         form = addBien_form()
@@ -168,12 +182,13 @@ def add_bien(request, id):
             'form': form,
             'bien': bien_fisico, 
             'responsable': responsable,
-            'is_admin': request.user.is_superuser,
+            'is_admin': is_admin,
             'is_juridico': is_juridico,
             'empleados': empleados,
         }
         return render(request, 'bienes/add_bien_det.html', context)
 
+@login_required
 def bienes_detallado(request, id):
 
     bienes_fisico = get_object_or_404(Bienes, id=id)
@@ -186,42 +201,31 @@ def bienes_detallado(request, id):
    
     return render(request, 'bienes/bienes_det.html', context)
 
+@login_required
 def lista_bienes_det(request):
-    print("=== DEBUG ===")
-    print("GET params:", request.GET)
-    
     bien_id = request.GET.get('bien_id')
-    print("bien_id recibido:", bien_id)
     
     if not bien_id:
         return JsonResponse({'error': 'Se requiere bien_id'}, status=400)
     
     try:
-        # Filtra los registros
         entity = Bienes_persona.objects.filter(id_bien=bien_id)
-        print("Registros encontrados:", entity.count())
-        
         data = []
         for c in entity:
-            print(f"Procesando: {c.id} - {c.description}")
             data.append({
                 'descripcion': c.description or '',
-                'area': str(c.area.name) if c.area else '',  # Ajusta según tu modelo
-                'funcionario': str(c.id_worker.names) if c.id_worker else '',  # Ajusta según tu modelo
+                'area': str(c.area.name) if c.area else '',
+                'funcionario': str(c.id_worker.names) if c.id_worker else '',
                 'condicion': c.condition.capitalize() if c.condition else '',
                 'observacion': c.observation or '',
                 'id': c.id,
             })
-        
-        print("Data a enviar:", data)
         return JsonResponse({'data': data}, safe=False)
         
     except Exception as e:
-        print("ERROR:", str(e))
-        import traceback
-        traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
 
+@login_required
 def editar_asignacion(request, id):
     asignacion = get_object_or_404(Bienes_persona, id=id)
 
@@ -247,6 +251,8 @@ def editar_asignacion(request, id):
     
     return render(request, 'bienes/edit_bien_det.html', context)
     
+@login_required
+@require_POST
 def borrar_asignacion(request, id):
     try:
         # Busca la asignación específica por su ID
@@ -323,7 +329,7 @@ def listado_bienes_det(request):
             ]
         return JsonResponse({'data':data}, safe=False)
     
-    elif rol[0] == 'encargado_bienes':
+    elif isinstance(rol, tuple) and rol[0] == 'encargado_bienes':
         area = rol[1]
         
         entity = Bienes_persona.objects.filter(area=area)
@@ -356,12 +362,15 @@ def listado_bienes_det(request):
             ]
         return JsonResponse({'data':data}, safe=False)
 
+@login_required
 def bienes_det(request):
     return render(request, 'bienes/lista_bien_det.html')
 
+@login_required
 def bienes_pd(request):
     return render(request, 'bienes/bienes_pd.html')
 
+@login_required
 def lista_bienes_pd(request):
 
     usuario_actual = request.user
@@ -383,7 +392,7 @@ def lista_bienes_pd(request):
             ]
         return JsonResponse({'data':data}, safe=False)
     
-    elif rol[0] == 'encargado_bienes':
+    elif isinstance(rol, tuple) and rol[0] == 'encargado_bienes':
         area = rol[1]
         
         entity = otros_bienes_pd.objects.filter(area=area, status=True)
@@ -416,47 +425,52 @@ def lista_bienes_pd(request):
             ]
         return JsonResponse({'data':data}, safe=False)
     
+@login_required
 def add_bien_pd(request):
 
-    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-
-    if request.user.is_superuser:
-        empleados = Empleado.objects.all()
-    else:
-        responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-        if responsable:
-            empleados = Empleado.objects.filter(area=responsable.area)  # Solo su área
-        else:
-            empleados = Empleado.objects.none()
+    responsable = _encargado_activo(request.user)
+    is_admin = es_admin_bienes(request.user)
+    empleados = get_empleados_por_area_usuario(request.user)
 
     if request.method == 'POST':
         form = OtroBienPd_form(request.POST)
-        condition_bien = request.POST.get('condition') 
+        condition_bien = request.POST.get('condition')
 
         if form.is_valid():
-
-            if not request.user.is_superuser and responsable:
-                    form.instance.area = responsable.area
-                    print(f"Asignando área automática: {responsable.area}")
-            form.instance.condition = condition_bien
+            if not is_admin and responsable:
+                form.instance.area = responsable.area
+            if condition_bien in CONDICIONES_BIEN:
+                form.instance.condition = condition_bien
             form.save()
             messages.success(request, "Bien guardado correctamente")
             return redirect('bienes_pd')
         else:
             messages.error(request, "Error al guardar el bien")
+            context = {
+                'responsable': responsable,
+                'form': form,
+                'is_admin': is_admin,
+                'empleados': empleados,
+            }
+            return render(request, 'bienes/add_bien_pd.html', context)
 
     context = {
         'responsable': responsable,
         'form': OtroBienPd_form(),
-        'is_admin': request.user.is_superuser,
+        'is_admin': is_admin,
         'empleados': empleados,
     }
 
     return render(request, 'bienes/add_bien_pd.html', context)
 
+@login_required
 def editar_bien_pd(request, id):
     asignacion = get_object_or_404(otros_bienes_pd, id=id)
     is_admin = es_admin_bienes(request.user)
+
+    if not _puede_gestionar_bien_pd(request.user, asignacion):
+        messages.error(request, "No tiene permiso para editar este bien")
+        return redirect('bienes_pd')
 
     if request.method == 'POST':
         if is_admin:
@@ -472,7 +486,7 @@ def editar_bien_pd(request, id):
                 instancia.bm = asignacion.bm
                 instancia.area = asignacion.area
                 instancia.id_worker = asignacion.id_worker
-            if condition_bien:
+            if condition_bien in CONDICIONES_BIEN:
                 instancia.condition = condition_bien
             instancia.save()
             messages.success(request, "Bien actualizado correctamente")
@@ -496,19 +510,27 @@ def editar_bien_pd(request, id):
 
     return render(request, 'bienes/edit_pd.html', context)
 
+@login_required
+@require_POST
 def delete_bien_pd(request, id):
     try:
         bien = get_object_or_404(otros_bienes_pd, id=id)
-        bien.delete()
+        if not _puede_gestionar_bien_pd(request.user, bien):
+            messages.error(request, "No tiene permiso para eliminar este bien")
+            return redirect('bienes_pd')
+        bien.status = False
+        bien.save(update_fields=['status'])
         messages.success(request, "Bien eliminado correctamente")
     except Exception as e:
         print(f"Error al eliminar el bien: {e}")
         messages.error(request, f"Error al eliminar el bien: {str(e)}")
     return redirect('bienes_pd')
 
+@login_required
 def bienes_ci(request):
     return render(request, 'bienes/bienes_ci.html')
 
+@login_required
 def lista_bienes_ci(request):
 
     usuario_actual = request.user
@@ -530,7 +552,7 @@ def lista_bienes_ci(request):
             ]
         return JsonResponse({'data':data}, safe=False)
     
-    elif rol[0] == 'encargado_bienes':
+    elif isinstance(rol, tuple) and rol[0] == 'encargado_bienes':
         area = rol[1]
         
         entity = otros_bienes_ci.objects.filter(area=area, status=True)
@@ -563,48 +585,102 @@ def lista_bienes_ci(request):
             ]
         return JsonResponse({'data':data}, safe=False)
     
+@login_required
 def add_bien_ci(request):
 
-    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-
-    if request.user.is_superuser:
-        empleados = Empleado.objects.all()
-    else:
-        responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-        if responsable:
-            empleados = Empleado.objects.filter(area=responsable.area)  # Solo su área
-        else:
-            empleados = Empleado.objects.none()
+    responsable = _encargado_activo(request.user)
+    is_admin = es_admin_bienes(request.user)
+    empleados = get_empleados_por_area_usuario(request.user)
 
     if request.method == 'POST':
         form = OtroBienCi_form(request.POST)
-        condition_bien = request.POST.get('condition') 
+        condition_bien = request.POST.get('condition')
 
         if form.is_valid():
-
-            if not request.user.is_superuser and responsable:
-                    form.instance.area = responsable.area
-                    print(f"Asignando área automática: {responsable.area}")
-            form.instance.condition = condition_bien
+            if not is_admin and responsable:
+                form.instance.area = responsable.area
+            if condition_bien in CONDICIONES_BIEN:
+                form.instance.condition = condition_bien
             form.save()
             messages.success(request, "Bien guardado correctamente")
             return redirect('bienes_ci')
         else:
             messages.error(request, "Error al guardar el bien")
+            context = {
+                'responsable': responsable,
+                'form': form,
+                'is_admin': is_admin,
+                'empleados': empleados,
+            }
+            return render(request, 'bienes/add_bien_ci.html', context)
 
     context = {
         'responsable': responsable,
         'form': OtroBienCi_form(),
-        'is_admin': request.user.is_superuser,
+        'is_admin': is_admin,
         'empleados': empleados,
     }
 
     return render(request, 'bienes/add_bien_ci.html', context)
 
+
+@login_required
+def editar_bien_ci(request, id):
+    asignacion = get_object_or_404(otros_bienes_ci, id=id)
+    is_admin = es_admin_bienes(request.user)
+
+    if not _puede_gestionar_bien_pd(request.user, asignacion):
+        messages.error(request, "No tiene permiso para editar este bien")
+        return redirect('bienes_ci')
+
+    if request.method == 'POST':
+        if is_admin:
+            form = OtroBienCi_edit_form(request.POST, instance=asignacion)
+        else:
+            form = OtroBienCi_form_2(request.POST, instance=asignacion)
+
+        condition_bien = request.POST.get('condition')
+
+        if form.is_valid():
+            instancia = form.save(commit=False)
+            if not is_admin:
+                instancia.bm = asignacion.bm
+                instancia.area = asignacion.area
+                instancia.id_worker = asignacion.id_worker
+            if condition_bien in CONDICIONES_BIEN:
+                instancia.condition = condition_bien
+            instancia.save()
+            messages.success(request, "Bien actualizado correctamente")
+            return redirect('bienes_ci')
+        else:
+            messages.error(request, "Error al actualizar el bien")
+    else:
+        form = (
+            OtroBienCi_edit_form(instance=asignacion)
+            if is_admin
+            else OtroBienCi_form_2(instance=asignacion)
+        )
+
+    context = {
+        'form': form,
+        'asignacion': asignacion,
+        'is_admin': is_admin,
+        'empleados': get_empleados_por_area_usuario(request.user),
+        'condition_actual': asignacion.condition or 'Bueno',
+    }
+
+    return render(request, 'bienes/edit_ci.html', context)
+
+@login_required
+@require_POST
 def delete_bien_ci(request, id):
     try:
         bien = get_object_or_404(otros_bienes_ci, id=id)
-        bien.delete()
+        if not _puede_gestionar_bien_pd(request.user, bien):
+            messages.error(request, "No tiene permiso para eliminar este bien")
+            return redirect('bienes_ci')
+        bien.status = False
+        bien.save(update_fields=['status'])
         messages.success(request, "Bien eliminado correctamente")
     except Exception as e:
         print(f"Error al eliminar el bien: {e}")
@@ -645,36 +721,47 @@ def etiquetas_descargar(request):
     area_id = request.GET.get('area')
     tipo = request.GET.get('tipo')
     if not area_id or not tipo:
-        return HttpResponse("Faltan parámetros requeridos (area, tipo)", status=400)
+        messages.error(request, "Seleccione un área y un tipo de bien")
+        return redirect('etiquetas_panel')
     area = get_object_or_404(Departamento, id=area_id)
     bienes_qs, bm_attr = queryset_etiquetas_por_area_tipo(area, tipo)
     if bienes_qs is None:
-        return HttpResponse("Tipo de bien no válido", status=400)
+        messages.error(request, "Tipo de bien no válido")
+        return redirect('etiquetas_panel')
+    if not bienes_qs.exists():
+        messages.error(request, f"No hay bienes de tipo {tipo.upper()} en {area.name}")
+        return redirect('etiquetas_panel')
     return _file_response_etiquetas(bienes_qs, area.name, bm_attr)
 
 
 def _etiquetas_pdf_encargado(request, tipo):
-    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
+    responsable = _encargado_activo(request.user)
     if not responsable:
         return _etiquetas_pdf_sin_encargado()
     area = responsable.area
     bienes_qs, bm_attr = queryset_etiquetas_por_area_tipo(area, tipo)
     area_nombre = area.name if area else "Área Desconocida"
+    if bienes_qs is None or not bienes_qs.exists():
+        return _etiquetas_pdf_sin_encargado()
     return _file_response_etiquetas(bienes_qs, area_nombre, bm_attr)
 
 
+@login_required
 def etiquetas_bm_pdf(request):
     return _etiquetas_pdf_encargado(request, 'bm')
 
 
+@login_required
 def etiquetas_ci_pdf(request):
     return _etiquetas_pdf_encargado(request, 'ci')
 
 
+@login_required
 def etiquetas_pd_pdf(request):
     return _etiquetas_pdf_encargado(request, 'pd')
 
 
+@login_required
 def rpu_pdf(request):
 
     my_Style = getSampleStyleSheet()
@@ -804,6 +891,7 @@ def rpu_pdf(request):
 
 
 
+@login_required
 def bm2_pdf(request):
     buffer = io.BytesIO()
     p = canvas.Canvas(buffer, pagesize=landscape(legal))
@@ -904,6 +992,7 @@ def bm2_pdf(request):
     buffer.seek(0)
     return FileResponse(buffer, as_attachment=True, filename=f'bm2.pdf')
 
+@login_required
 def transf_pdf(request):
 
     my_Style = getSampleStyleSheet()
@@ -1012,27 +1101,28 @@ def transf_pdf(request):
 # --------------- reportes Excel --------------- # 
 
 
+@login_required
 def reporte_bxa_excel(request):
 
-    responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
+    responsable = _encargado_activo(request.user)
+    is_admin = es_admin_bienes(request.user)
 
-    if request.user.is_superuser:
-        area = Departamento.objects.all()
+    if is_admin:
+        area = Departamento.objects.all().order_by('name')
+    elif responsable:
+        area = Departamento.objects.filter(id=responsable.area_id)
     else:
-        responsable = encargado_bienes.objects.filter(id_worker=request.user).first()
-        if responsable:
-            area = Departamento.objects.filter(id = responsable.area)  # Solo su área
-       
+        area = Departamento.objects.none()
 
     context = {
         'responsable': responsable,
-        'is_admin': request.user.is_superuser,
+        'is_admin': is_admin,
         'area': area,
     }
 
     return render(request, 'reportes/bienes_area.html', context)
 
-class export_bxa_excel(TemplateView):
+class export_bxa_excel(LoginRequiredMixin, TemplateView):
     
     def get(self, request, *args, **kwargs):
         # CORREGIDO: Obtener los parámetros correctamente
@@ -1102,11 +1192,12 @@ class export_bxa_excel(TemplateView):
         wb.save(response)
         return response
 
+@login_required
 def reporte_bienes_excel(request):
 
     return render(request, 'reportes/bienes.html')
 
-class export_bienes_excel(TemplateView):
+class export_bienes_excel(LoginRequiredMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         condicion = request.GET.get('condicion')
@@ -1189,6 +1280,7 @@ class export_bienes_excel(TemplateView):
 
 
 
+@login_required
 def prueba(request):
 
     return render (request, 'act_econ/tax.html')

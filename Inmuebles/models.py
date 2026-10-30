@@ -52,7 +52,7 @@ class sector(models.Model):
     value = models.DecimalField(max_digits=15, decimal_places=2, blank=False, null=False)
 
     def __str__(self):
-        return self.name
+        return f"{self.number} ({self.period})"
     
     class Meta:
         db_table = 'inm_sector'

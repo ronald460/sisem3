@@ -8,7 +8,7 @@ class addBien_form(forms.ModelForm):
                   'brand', 'condition', 'signature', 'observation']
         widgets = {
             'area': forms.Select(attrs={'class': 'form-select'}),
-            'id_worker': forms.Select(attrs={'class': 'form-select', 'data-live-search': 'true' 'required'}),
+            'id_worker': forms.Select(attrs={'class': 'form-select', 'data-live-search': 'true', 'required': 'required'}),
             'bm_worker': forms.TextInput(attrs={'class': 'form-control'}),
             'serial': forms.TextInput(attrs={'class': 'form-control'}),
             'description': forms.TextInput(attrs={'class': 'form-control'}),
@@ -50,7 +50,7 @@ class OtroBienCi_form(forms.ModelForm):
             'bm': forms.TextInput(attrs={'class': 'form-control', 'id': 'bm'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3,}),
             'serial': forms.TextInput(attrs={'class': 'form-control'}),
-            'id_worker': forms.Select(attrs={'class': 'form-select', 'data-live-search': 'true' 'required'}),
+            'id_worker': forms.Select(attrs={'class': 'form-select', 'data-live-search': 'true', 'required': 'required'}),
             'area': forms.Select(attrs={'class': 'form-select'}),
             'observation': forms.TextInput(attrs={'class': 'form-control'}),
          }
@@ -75,6 +75,33 @@ class OtroBienPd_edit_form(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+
+class OtroBienCi_edit_form(forms.ModelForm):
+
+    class Meta:
+        model = otros_bienes_ci
+        fields = ['bm', 'area', 'id_worker', 'description', 'serial', 'observation']
+        widgets = {
+            'bm': forms.TextInput(attrs={'class': 'form-control'}),
+            'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
+            'serial': forms.TextInput(attrs={'class': 'form-control'}),
+            'id_worker': forms.Select(attrs={'class': 'form-select', 'data-live-search': 'true'}),
+            'area': forms.Select(attrs={'class': 'form-select'}),
+            'observation': forms.TextInput(attrs={'class': 'form-control'}),
+        }
+
+
+class OtroBienCi_form_2(forms.ModelForm):
+
+    class Meta:
+        model = otros_bienes_ci
+        fields = ['description', 'serial', 'observation']
+        widgets = {
+            'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
+            'serial': forms.TextInput(attrs={'class': 'form-control'}),
+            'observation': forms.TextInput(attrs={'class': 'form-control'}),
+        }
 
 
 class OtroBienPd_form_2(forms.ModelForm):

@@ -1,57 +1,72 @@
 .parent {
   display: grid;
-  padding: 10px;
-  grid-template-columns: repeat(5, 1fr);
-  grid-template-rows: repeat(4, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: auto;
+  gap: 12px 16px;
+  padding: 16px 24px 24px;
+  max-width: 1200px;
+  margin: 0 auto;
 }
 
-.div2 {
-  grid-column: span 2 / span 2;
+.parent h6 {
+  margin-bottom: 0.35rem;
 }
 
-.div3 {
-  grid-column-start: 4;
+.parent input,
+.parent select,
+.parent textarea {
+  width: 100%;
 }
 
-.div4 {
-  grid-column-start: 5;
+.parent .div2 {
+  grid-column: span 2;
 }
 
-.div5 {
-  grid-column: span 5 / span 5;
-  grid-row-start: 2;
+.parent .div5 {
+  grid-column: 1 / -1;
 }
 
-.div6 {
-  grid-column: span 2 / span 2;
-  grid-row-start: 3;
+.parent .div6 {
+  grid-column: span 2;
 }
 
-.div9 {
-  grid-column-start: 4;
-  grid-row-start: 3;
+.parent .div14 {
+  grid-column: 1 / -1;
 }
 
-.div10 {
-  grid-column-start: 5;
-  grid-row-start: 3;
+.parent .div11,
+.parent .div13 {
+  display: flex;
+  align-items: end;
 }
 
-.div11 {
-  grid-column: span 2 / span 2;
-  grid-row-start: 4;
-}
-
-.div13 {
-  grid-column: span 2 / span 2;
-  grid-column-start: 4;
-  grid-row-start: 4;
+.parent .div11 .btn,
+.parent .div13 .btn,
+.parent .div11 .btn-primary,
+.parent .div13 .btn-secondary {
+  min-width: 140px;
 }
 
 .title {
+  font-size: 1.4rem;
+  font-weight: 600;
+  text-align: center;
   padding: 20px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .parent {
+    grid-template-columns: 1fr 1fr;
+    padding: 12px;
+  }
+
+  .parent > div {
+    grid-column: auto;
+  }
+
+  .parent .div5,
+  .parent .div14 {
+    grid-column: 1 / -1;
+  }
 }

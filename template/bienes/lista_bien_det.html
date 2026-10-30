@@ -1,26 +1,15 @@
 {% load static %}
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Bienes</title>
-    <link rel="stylesheet" href="{% static 'css/home.css' %}" />
+<html lang="es">
+    <head>
+    {% include "includes/head_common.html" %}
     <link rel="stylesheet" href="{% static 'css/datatables.css' %}" />
     <link rel="stylesheet" href="{% static 'css/index.css' %}" />
     <link rel="stylesheet" href="{% static 'css/tooltip2.css' %}" />
     <link rel="stylesheet" href="{% static 'css/sweetalert.min.css' %}" />
-    <script src="/static/js/datatables.js"></script>
-    <script src="/static/js/sweetalert.min.js"></script>
-    <script src="/static/js/jquery-3.7.0.min.js"></script>
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
-      rel="stylesheet"
-    />
+    <script src="{% static 'js/sweetalert.min.js' %}"></script>
+    <script src="{% static 'js/datatables.js' %}"></script>
+    <title>Bienes</title>
   </head>
   <body>
     {% if user.is_authenticated == 0 %}
@@ -50,8 +39,19 @@
         </thead>
       </table>
     </main>
-    <script src="/static/js/datatables.js"></script>
     <script>
+      function postAction(url) {
+        var form = document.createElement("form");
+        form.method = "POST";
+        form.action = url;
+        var csrf = document.createElement("input");
+        csrf.type = "hidden";
+        csrf.name = "csrfmiddlewaretoken";
+        csrf.value = "{{ csrf_token }}";
+        form.appendChild(csrf);
+        document.body.appendChild(form);
+        form.submit();
+      }
       $(document).ready(function () {
         $("#DataTable").DataTable({
           responsive: true,
@@ -97,7 +97,7 @@
                   .DataTable()
                   .row($(this).parents("tr"))
                   .data();
-                var id = data.id_inmu;
+                var id = data.id;
                 Swal.fire({
                   title: "Estás seguro?",
                   text: "Este Bien se eliminará de forma permanente!",
@@ -107,7 +107,7 @@
                   cancelButtonText: "No, guárdalo",
                 }).then((result) => {
                   if (result.value) {
-                    window.location.href = "/borrar_asignacion/" + id;
+                    postAction("{% url 'borrar_asignacion' id=0 %}".replace("0", id));
                   }
                 });
               },

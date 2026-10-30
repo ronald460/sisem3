@@ -1,0 +1,101 @@
+{% load static %}
+<!doctype html>
+<html lang="es">
+    <head>
+    {% include "includes/head_common.html" %}
+    <link rel="stylesheet" href="{% static 'css/form/bien_ci.css' %}" />
+    <link rel="stylesheet" href="{% static 'css/sweetalert.min.css' %}" />
+    <script src="{% static 'js/sweetalert.min.js' %}"></script>
+    <title>Editar bien C.I.</title>
+  </head>
+  <body>
+    {% if user.is_authenticated == 0 %}
+    <meta http-equiv="refresh" content="0;url={% url 'login' %}" />
+    {% endif %} {% if messages%} {% for m in messages %}
+    <script>
+      Swal.fire({
+        title: "{% if 'error' in m.tags %}Error{% else %}Felicidades{% endif %}",
+        text: "{{m}}",
+        icon: "{% if 'error' in m.tags %}error{% else %}success{% endif %}",
+      });
+    </script>
+    {% endfor %} {% endif %} {% include 'header.html' %}
+    <h1 class="title">Editar control interno</h1>
+    {% if form.errors %}
+    <div class="alert alert-danger mx-3">
+      <strong>Revise los datos:</strong>
+      {{ form.errors }}
+    </div>
+    {% endif %}
+    <form method="post">
+      {% csrf_token %}
+
+      <div class="parent parent-edit-ci">
+        <div class="div1">
+          <h6>Area</h6>
+          {% if is_admin %}
+          {{ form.area }}
+          {% else %}
+          <input
+            type="text"
+            class="form-control"
+            value="{{ asignacion.area.name }}"
+            disabled
+          />
+          {% endif %}
+        </div>
+        <div class="div-bm">
+          <h6>Bm</h6>
+          {% if is_admin %}
+          {{ form.bm }}
+          {% else %}
+          <input
+            type="text"
+            class="form-control"
+            value="{{ asignacion.bm }}"
+            disabled
+          />
+          {% endif %}
+        </div>
+        <div class="div2">
+          <h6>Funcionario</h6>
+          {% if is_admin %}
+          {{ form.id_worker }}
+          {% else %}
+          <input
+            type="text"
+            class="form-control"
+            value="{% if asignacion.id_worker %}{{ asignacion.id_worker.names }}{% else %}—{% endif %}"
+            disabled
+          />
+          {% endif %}
+        </div>
+        <div class="div3">
+          <h6>Serial</h6>
+          {{ form.serial }}
+        </div>
+        <div class="div4">
+          <h6>Condicion</h6>
+          <select name="condition" class="form-select" required>
+            <option value="Bueno" {% if condition_actual == 'Bueno' %}selected{% endif %}>Bueno</option>
+            <option value="Dañado" {% if condition_actual == 'Dañado' %}selected{% endif %}>Dañado</option>
+          </select>
+        </div>
+        <div class="div5">
+          <h6>Descripcion</h6>
+          {{ form.description }}
+        </div>
+        <div class="div6">
+          <h6>Observacion</h6>
+          {{ form.observation }}
+        </div>
+        <div class="div7">
+          <button class="btn btn-primary" type="submit">Guardar</button>
+        </div>
+        <div class="div8">
+          <a href="{% url 'bienes_ci' %}" class="btn btn-secondary">Cancelar</a>
+        </div>
+      </div>
+    </form>
+  </body>
+</html>

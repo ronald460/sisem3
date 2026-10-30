@@ -1,4 +1,6 @@
 from django.utils.translation import gettext
+from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.shortcuts import redirect, render, get_object_or_404
 from django.http import JsonResponse, FileResponse
 from .models import *
@@ -18,9 +20,11 @@ from reportlab.lib.pagesizes import A4, landscape
 
 
 
+@login_required
 def reportes(request):
     return render(request, 'reportes.html')
 
+@login_required
 def listado_reportes(request):
     
     entity = Reporte.objects.filter(activo=True).order_by('-created_at')
@@ -34,10 +38,12 @@ def listado_reportes(request):
     return JsonResponse({'data':data}, safe=False)
 
 
+@login_required
 def act_confid(request):
     return render(request, 'home/list_act_conf.html')
 
 
+@login_required
 def listado_act_confid(request):
     entity = act_confidentiality.objects.all().order_by('-created_at')
     data = [
@@ -51,6 +57,7 @@ def listado_act_confid(request):
     return JsonResponse({'data':data}, safe=False)
 
 
+@login_required
 def act_confid_create(request):
 
     busq_docuemt = request.GET.get("cedula", None)
@@ -89,6 +96,8 @@ def act_confid_create(request):
     
     return render(request, "home/act_confidentiality.html", {'info': document_emp, 'form':act_confidentiality_form()})
 
+@login_required
+@require_POST
 def delete_actconf(request, id):
 
     try:
@@ -100,6 +109,7 @@ def delete_actconf(request, id):
         messages.error(request, f"Error al eliminar el Acta: {str(e)}")
     return redirect('act_confid')
 
+@login_required
 def ActconfiPdf(request, id):
 
     act = act_confidentiality.objects.get(id=id)

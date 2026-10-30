@@ -1,28 +1,11 @@
 {% load static %}
 <!doctype html>
 <html lang="es">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="stylesheet" href="{% static 'css/home.css' %}" />
+    <head>
+    {% include "includes/head_common.html" %}
     <link rel="stylesheet" href="{% static 'css/form/bien_pd.css' %}" />
     <link rel="stylesheet" href="{% static 'css/sweetalert.min.css' %}" />
-    <script src="/static/js/sweetalert.min.js"></script>
-    <script src="/static/js/jquery-3.7.0.min.js"></script>
-    <link
-      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
-      rel="stylesheet"
-      integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB"
-      crossorigin="anonymous"
-    />
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
-      rel="stylesheet"
-    />
+    <script src="{% static 'js/sweetalert.min.js' %}"></script>
     <title>Bienes-pd</title>
   </head>
   <body>
@@ -37,6 +20,12 @@
       });
     </script>
     {% endfor %} {% endif %} {% include 'header.html' %}
+    {% if form.errors %}
+    <div class="alert alert-danger mx-3">
+      <strong>Revise los datos:</strong>
+      {{ form.errors }}
+    </div>
+    {% endif %}
     <form method="post">
       {% csrf_token %}
 
@@ -88,19 +77,9 @@
           <button class="btn btn-primary" type="submit">Guardar</button>
         </div>
         <div class="div8">
-          <a href="{% url 'home' %}" class="btn btn-secondary">Cancelar</a>
+          <a href="{% url 'bienes_pd' %}" class="btn btn-secondary">Cancelar</a>
         </div>
       </div>
     </form>
-    <script>
-      window.addEventListener("pageshow", function (event) {
-        if (
-          event.persisted ||
-          performance.getEntriesByType("navigation")[0].type === "back_forward"
-        ) {
-          window.location.href = "{% url 'home' %}";
-        }
-      });
-    </script>
   </body>
 </html>

@@ -1,13 +1,18 @@
 import io
 from datetime import datetime
+from pathlib import Path
 
-from .models import Bienes_persona, otros_bienes_ci, otros_bienes_pd
+from django.conf import settings
+from django.db.models import Q
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
+from .models import Bienes_persona, otros_bienes_ci, otros_bienes_pd
+
+COLOR_DEPOSITO = colors.HexColor('#5C0902')
 COLORES_AREAS = {
     "Gerencia de Administración": colors.HexColor('#FF930F'),
     "Gerencia de Fiscalizacion": colors.HexColor('#EBE412'),
@@ -22,7 +27,10 @@ COLORES_AREAS = {
     "Gerencia de Recaudación": colors.HexColor('#09FF00'),
     "Departamento de Apostilla": colors.HexColor('#55855C'),
     "Gerencia de Prensa": colors.HexColor('#6A7507'),
-    "Deposito": colors.HexColor('#5C0902'),
+    "Deposito": COLOR_DEPOSITO,
+    "Depósito": COLOR_DEPOSITO,
+    "deposito": COLOR_DEPOSITO,
+    "depósito": COLOR_DEPOSITO,
 }
 
 
@@ -30,8 +38,33 @@ def _valor_bm(bien, bm_attr):
     return getattr(bien, bm_attr, None) or getattr(bien, 'bm_worker', '') or getattr(bien, 'bm', '')
 
 
+def _texto_corto(texto, max_len=28):
+    texto = str(texto or '')
+    if len(texto) <= max_len:
+        return texto
+    return texto[: max_len - 3] + '...'
+
+
+def _color_area(area_nombre):
+    if area_nombre in COLORES_AREAS:
+        return COLORES_AREAS[area_nombre]
+    if area_nombre and area_nombre.lower().replace('ó', 'o') == 'deposito':
+        return COLOR_DEPOSITO
+    return colors.HexColor('#CCCCCC')
+
+
+def _logo_etiquetas():
+    logo_path = Path(settings.BASE_DIR) / 'static' / 'image' / 'semat_logo_bn.png'
+    try:
+        if logo_path.exists():
+            return ImageReader(str(logo_path))
+        return ImageReader('static/image/semat_logo_bn.png')
+    except Exception:
+        return None
+
+
 def generar_pdf_etiquetas(bienes_queryset, area_nombre, bm_attr='bm'):
-    color_area = COLORES_AREAS.get(area_nombre, colors.HexColor('#CCCCCC'))
+    color_area = _color_area(area_nombre)
 
     buffer = io.BytesIO()
     p = canvas.Canvas(buffer, pagesize=A4)
@@ -48,7 +81,7 @@ def generar_pdf_etiquetas(bienes_queryset, area_nombre, bm_attr='bm'):
 
     contador = 0
     pagina_actual = 1
-    logo = ImageReader('static/image/semat_logo_bn.png')
+    logo = _logo_etiquetas()
     bienes_list = list(bienes_queryset)
 
     def dibujar_etiqueta(canvas_p, x, y, bien, color_fondo, area_label):
@@ -64,7 +97,7 @@ def generar_pdf_etiquetas(bienes_queryset, area_nombre, bm_attr='bm'):
 
         canvas_p.setFillColor(color_texto)
         canvas_p.setFont("Helvetica-Bold", 10)
-        canvas_p.drawString(x + 4, y + alto_etiqueta - 10, f"{area_label.upper()}")
+        canvas_p.drawString(x + 4, y + alto_etiqueta - 10, _texto_corto(area_label.upper(), 22))
 
         canvas_p.setStrokeColor(color_texto)
         canvas_p.line(x + 5, y + alto_etiqueta - 15, x + ancho_etiqueta - 5, y + alto_etiqueta - 15)
@@ -73,10 +106,11 @@ def generar_pdf_etiquetas(bienes_queryset, area_nombre, bm_attr='bm'):
         canvas_p.drawString(x + 5, y + alto_etiqueta - 68, f"BM: {_valor_bm(bien, bm_attr)}")
 
         nombre_empleado = bien.id_worker.names if getattr(bien, 'id_worker', None) else "No asignado"
-        canvas_p.drawString(x + 5, y + 47, f"{nombre_empleado}")
+        canvas_p.drawString(x + 5, y + 47, _texto_corto(nombre_empleado))
 
-        canvas_p.setFillAlpha(0.5)
-        canvas_p.drawImage(logo, x + ancho_etiqueta - 160, y + 12, width=150, height=40, mask='auto')
+        if logo:
+            canvas_p.setFillAlpha(0.5)
+            canvas_p.drawImage(logo, x + ancho_etiqueta - 160, y + 12, width=150, height=40, mask='auto')
 
         canvas_p.restoreState()
 
@@ -122,7 +156,12 @@ def generar_pdf_etiquetas(bienes_queryset, area_nombre, bm_attr='bm'):
 
 def queryset_etiquetas_por_area_tipo(area, tipo):
     if tipo == 'bm':
-        return Bienes_persona.objects.filter(area=area).select_related('id_worker', 'area'), 'bm_worker'
+        return (
+            Bienes_persona.objects.filter(area=area)
+            .filter(Q(estatus=True) | Q(estatus__isnull=True))
+            .select_related('id_worker', 'area'),
+            'bm_worker',
+        )
     if tipo == 'ci':
         return otros_bienes_ci.objects.filter(area=area, status=True).select_related('id_worker', 'area'), 'bm'
     if tipo == 'pd':
