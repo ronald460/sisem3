@@ -204,10 +204,11 @@ def _contenido_qr(datos):
 
 
 def generar_pdf_etiquetas_qr(bienes_queryset, area_nombre, bm_attr='bm', tipo_label='Bienes'):
-    """Genera etiquetas con código QR escaneable e información del bien.
+    """Genera etiquetas con código QR escaneable del bien.
 
-    Distribución: 2 columnas x 3 filas (6 etiquetas por página A4),
-    cada una con el QR (con la información del bien embebida) y los datos en texto.
+    Distribución: 2 columnas x 4 filas (8 etiquetas por página A4).
+    Cada etiqueta solo tiene el título "BIEN SEMAT" y el QR, que contiene
+    embebida toda la información del bien.
     """
     buffer = io.BytesIO()
     p = canvas.Canvas(buffer, pagesize=A4)
@@ -217,14 +218,14 @@ def generar_pdf_etiquetas_qr(bienes_queryset, area_nombre, bm_attr='bm', tipo_la
     margen_sup = alto_pagina - 1.5 * cm
 
     ancho_etiqueta = (ancho_pagina - 2 * margen_izq - 0.8 * cm) / 2
-    alto_etiqueta = 6.2 * cm
+    alto_etiqueta = 5.8 * cm
     sep_h = 0.8 * cm
     sep_v = 0.6 * cm
 
-    qr_lado = 3.4 * cm
+    qr_lado = 4.2 * cm
+    etiquetas_por_pagina = 8
 
     bienes_list = list(bienes_queryset)
-    logo = _logo_etiquetas()
     contador = 0
     pagina_actual = 1
 
@@ -236,14 +237,14 @@ def generar_pdf_etiquetas_qr(bienes_queryset, area_nombre, bm_attr='bm', tipo_la
         canvas_p.setLineWidth(1.2)
         canvas_p.rect(x, y, ancho_etiqueta, alto_etiqueta, fill=1, stroke=1)
 
-        # Encabezado con color del área
+        # Encabezado
         canvas_p.setFillColor(colors.HexColor('#1A3C6E'))
         canvas_p.rect(x, y + alto_etiqueta - 0.7 * cm, ancho_etiqueta, 0.7 * cm, fill=1, stroke=0)
         canvas_p.setFillColor(colors.white)
-        canvas_p.setFont("Helvetica-Bold", 9)
-        canvas_p.drawString(x + 6, y + alto_etiqueta - 0.45 * cm, _texto_corto(f"{area_nombre} - {datos['tipo']}", 38).upper())
+        canvas_p.setFont("Helvetica-Bold", 10)
+        canvas_p.drawCentredString(x + ancho_etiqueta / 2, y + alto_etiqueta - 0.45 * cm, "BIEN SEMAT")
 
-        # Código QR
+        # Código QR centrado
         contenido = _contenido_qr(datos)
         qr = QrCodeWidget(contenido)
         bounds = qr.getBounds()
@@ -251,52 +252,16 @@ def generar_pdf_etiquetas_qr(bienes_queryset, area_nombre, bm_attr='bm', tipo_la
         h = bounds[3] - bounds[1]
         d = Drawing(qr_lado, qr_lado, transform=[qr_lado / w, 0, 0, qr_lado / h, 0, 0])
         d.add(qr)
-        renderPDF.draw(d, canvas_p, x + 6, y + 0.35 * cm)
-
-        # Texto descriptivo al lado del QR
-        texto_x = x + 6 + qr_lado + 0.3 * cm
-        texto_y = y + alto_etiqueta - 1.25 * cm
-        max_chars = 24
-
-        canvas_p.setFillColor(colors.black)
-        canvas_p.setFont("Helvetica-Bold", 10)
-        canvas_p.drawString(texto_x, texto_y, f"BM: {_texto_corto(datos['bm'], max_chars)}")
-
-        canvas_p.setFont("Helvetica", 8)
-        texto_y -= 12
-        desc = datos['descripcion']
-        lineas_desc = [desc[i:i + max_chars] for i in range(0, min(len(desc), max_chars * 3), max_chars)]
-        for linea in lineas_desc:
-            canvas_p.drawString(texto_x, texto_y, linea)
-            texto_y -= 9
-        if len(desc) > max_chars * 3:
-            texto_y += 9
-            canvas_p.drawString(texto_x, texto_y - 9 * (len(lineas_desc) - 1) - 9, "...")
-
-        texto_y -= 4
-        for etiqueta, valor in (
-            ('Serial', datos['serial']),
-            ('Responsable', datos['responsable']),
-            ('Condición', datos['condicion']),
-        ):
-            canvas_p.setFont("Helvetica-Bold", 7.5)
-            canvas_p.drawString(texto_x, texto_y, f"{etiqueta}:")
-            canvas_p.setFont("Helvetica", 7.5)
-            canvas_p.drawString(texto_x + 52, texto_y, _texto_corto(str(valor), 18))
-            texto_y -= 10
-
-        if logo:
-            canvas_p.saveState()
-            canvas_p.setFillAlpha(0.35)
-            canvas_p.drawImage(logo, x + 10, y + alto_etiqueta - 1.5 * cm, width=90, height=26, mask='auto')
-            canvas_p.restoreState()
+        qr_x = x + (ancho_etiqueta - qr_lado) / 2
+        qr_y = y + (alto_etiqueta - 0.7 * cm - qr_lado) / 2
+        renderPDF.draw(d, canvas_p, qr_x, qr_y)
 
         canvas_p.restoreState()
 
     for idx, bien in enumerate(bienes_list):
         datos = _datos_bien_qr(bien, bm_attr, tipo_label)
         columna = contador % 2
-        fila = (contador // 2) % 3
+        fila = (contador // 2) % 4
 
         x_actual = margen_izq + columna * (ancho_etiqueta + sep_h)
         y_actual = margen_sup - alto_etiqueta - fila * (alto_etiqueta + sep_v)
@@ -305,7 +270,7 @@ def generar_pdf_etiquetas_qr(bienes_queryset, area_nombre, bm_attr='bm', tipo_la
 
         contador += 1
 
-        if contador % 6 == 0 and idx < len(bienes_list) - 1:
+        if contador % etiquetas_por_pagina == 0 and idx < len(bienes_list) - 1:
             p.setFont("Helvetica", 8)
             p.setFillColor(colors.grey)
             p.drawString(ancho_pagina - 60, 20, f"Página {pagina_actual}")
