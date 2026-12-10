@@ -214,16 +214,19 @@ def generar_pdf_etiquetas_qr(bienes_queryset, area_nombre, bm_attr='bm', tipo_la
     p = canvas.Canvas(buffer, pagesize=A4)
 
     ancho_pagina, alto_pagina = A4
-    margen_izq = 1.2 * cm
-    margen_sup = alto_pagina - 1.5 * cm
-
-    ancho_etiqueta = (ancho_pagina - 2 * margen_izq - 0.8 * cm) / 2
-    alto_etiqueta = 5.8 * cm
-    sep_h = 0.8 * cm
-    sep_v = 0.6 * cm
 
     qr_lado = 4.2 * cm
+    # Cuadro ajustado al QR: ~2 cm de separación horizontal por lado
+    ancho_etiqueta = qr_lado + 4 * cm
+    alto_etiqueta = qr_lado + 0.7 * cm + 0.7 * cm  # encabezado + margen vertical total
+    sep_h = 1 * cm
+    sep_v = 0.8 * cm
     etiquetas_por_pagina = 8
+
+    # Centrar la cuadrícula (2 columnas x 4 filas) en la página
+    ancho_grid = 2 * ancho_etiqueta + sep_h
+    margen_izq = (ancho_pagina - ancho_grid) / 2
+    margen_sup = alto_pagina - 1.5 * cm
 
     bienes_list = list(bienes_queryset)
     contador = 0
