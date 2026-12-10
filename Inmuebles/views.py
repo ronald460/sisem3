@@ -14,9 +14,12 @@ from decimal import Decimal
 from home.models import *
 from .models import *
 from .forms import *
-import datetime 
+import datetime
 import io
+import logging
 import re
+
+logger = logging.getLogger(__name__)
 
 
 @login_required
@@ -271,11 +274,6 @@ def generar_pdf_impuestos(resultados, cod_sap="", cod_cast=""):
             p.drawString(510, 716, "TOTAL")
             p.setFont("Times-Roman", 9)
             y_position = 690
-    
-            p.rect(35, y_position - 10, 530, 20)
-            p.setFont("Times-Bold", 10)
-            p.drawString(45, y_position + 4, "TOTAL A PAGAR")
-            #p.drawRightString(555, y_position + 4, total_a_pagar)
 
 
     p.showPage()
@@ -772,6 +770,7 @@ def remision_pdf(request, id):
 def _valor_euro():
     v_euro = euro.objects.last()
     if not v_euro or v_euro.valor is None:
+        logger.warning("No se encontró un valor de euro válido; usando 0.0")
         return 0.0
     return float(v_euro.valor)
 
@@ -809,9 +808,23 @@ def _formatear_montos(impuesto, recargos, intereses, multa, total):
     }
 
 
-def _calculo_periodo_euro_simple(data, anio, factor_moneda=1, multa_factor=10):
-    valor_moneda = _valor_euro() * factor_moneda
-    period = str(anio)
+def _calculo_periodo_euro_simple(
+    data,
+    anio,
+    factor_moneda=1,
+    multa_factor=10,
+    valor_moneda_fijo=None,
+    periodo_tarifas=None,
+    divisor_impuesto=1,
+    recargo_minimo=0,
+    multa_fija=None,
+):
+    if valor_moneda_fijo is not None:
+        valor_moneda = float(valor_moneda_fijo)
+    else:
+        valor_moneda = _valor_euro() * factor_moneda
+
+    period = str(periodo_tarifas if periodo_tarifas is not None else anio)
 
     val_sector = sector.objects.filter(number=data['sector'], period=period).first()
     val_typo_1 = tipologia.objects.filter(name=data['typo_1'], period=period).first()
@@ -821,10 +834,15 @@ def _calculo_periodo_euro_simple(data, anio, factor_moneda=1, multa_factor=10):
     tarifa_typo_1 = (_valor_or_zero(val_typo_1) * valor_moneda * data['m_typo_1']) / 100
     tarifa_typo_2 = (_valor_or_zero(val_typo_2) * valor_moneda * data['m_typo_2']) / 100
 
-    impuesto = float(tarifa_sector + tarifa_typo_1 + tarifa_typo_2)
+    impuesto = float(tarifa_sector + tarifa_typo_1 + tarifa_typo_2) / divisor_impuesto
     recargos = float(impuesto * 0.12)
+    if recargos < recargo_minimo:
+        recargos = float(recargo_minimo)
     intereses = calcular_intereses(impuesto, datetime.date(anio, 4, 1))
-    multa = float(valor_moneda * multa_factor)
+    if multa_fija is not None:
+        multa = float(multa_fija)
+    else:
+        multa = float(valor_moneda * multa_factor)
     total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
     return _formatear_montos(impuesto, recargos, intereses, multa, total)
 
@@ -861,6 +879,12 @@ def calcular_intereses(impuesto_base, fecha_inicio, fecha_fin=None):
             tasa = Decimal(str(tasa_obj.value))
             interes_periodo = (impuesto * tasa / Decimal('100') / Decimal('360')) * dias_en_periodo
             total += interes_periodo
+        else:
+            logger.warning(
+                "Tasa de interés faltante para %02d/%d",
+                primer_dia_mes.month,
+                primer_dia_mes.year,
+            )
 
         fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
 
@@ -872,529 +896,42 @@ def calculo_periodo_2025(data):
 
 
 def calculo_periodo_2024(data):
+    return _calculo_periodo_euro_simple(data, 2024)
 
-    valor_moneda = _valor_euro()
-
-    typo_1 = data['typo_1']
-    typo_2 = data['typo_2']
-    sector_1 = data['sector']
-    m_sector = data['m_sector']
-    m_typo_1 = data['m_typo_1']
-    m_typo_2 = data['m_typo_2']
-
-    val_sector = sector.objects.filter(number=sector_1, period='2024').first()
-    val_typo_1 = tipologia.objects.filter(name=typo_1, period='2024').first()
-    val_typo_2 = tipologia.objects.filter(name=typo_2, period='2024').first()
-
-    tarfia_sector = (float(val_sector.value) * float(valor_moneda) * m_sector) / 100
-    
-    tarfia_typo_1 = (float(val_typo_1.value) * float(valor_moneda) * m_typo_1) / 100
-    tarfia_typo_2 = (float(val_typo_2.value) * float(valor_moneda) * m_typo_2) / 100
-    
-    impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
-    recargos = float(impuesto * 0.12)
-
-    intereses = calcular_intereses(impuesto, datetime.date(2024, 4, 1))
-
-    multa = float(valor_moneda * 10)
-
-    total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
-
-    formatted_impuesto = f"{impuesto:.2f}"
-    formatted_recargos = f"{recargos:.2f}"
-    formatted_intereses = f"{intereses:.2f}"
-    formatted_multa = f"{multa:.2f}"
-    formatted_total = f"{total:.2f}"
-
-    if '.' in formatted_impuesto:
-        entero, decimal = formatted_impuesto.split('.')
-    
-    else:
-        entero, decimal = formatted_impuesto, '00'
-
-    if '.' in formatted_recargos:
-        entero_recargos, decimal_recargos = formatted_recargos.split('.')
-    else:
-        entero_recargos, decimal_recargos = formatted_recargos, '00'
-    
-    if '.' in formatted_intereses:
-        entero_intereses, decimal_intereses = formatted_intereses.split('.')
-    else:
-        entero_intereses, decimal_intereses = formatted_intereses, '00'
-
-    if '.' in formatted_multa:
-        entero_multa, decimal_multa = formatted_multa.split('.')
-    else:
-        entero_multa, decimal_multa = formatted_multa, '00'
-
-    if '.' in formatted_total:
-        entero_total, decimal_total = formatted_total.split('.')
-    else:
-        entero_total, decimal_total = formatted_total, '00'
-
-    imp_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)
-    impuesto_formateado = f"{imp_ent_form},{decimal}"
-    
-    rec_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)
-    recargos = f"{rec_ent_form},{decimal_recargos}"
-        
-    int_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)
-    intereses = f"{int_ent_form},{decimal_intereses}"
-
-    mul_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)
-    multa = f"{mul_ent_form},{decimal_multa}"
-
-    total_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)
-    total = f"{total_ent_form},{decimal_total}"
-
-    return {
-        'tax': impuesto_formateado,
-        'recar': recargos,
-        'mult': multa,
-        'inter': intereses,
-        'total': total
-    }
 
 def calculo_periodo_2023(data):
+    return _calculo_periodo_euro_simple(data, 2023, factor_moneda=60, multa_factor=0.10)
 
-    valor_moneda = _valor_euro() * 60
-
-    typo_1 = data['typo_1']
-    typo_2 = data['typo_2']
-    sector_1 = data['sector']
-    m_sector = data['m_sector']
-    m_typo_1 = data['m_typo_1']
-    m_typo_2 = data['m_typo_2']
-
-    val_sector = sector.objects.filter(number=sector_1, period='2023').first()
-    val_typo_1 = tipologia.objects.filter(name=typo_1, period='2023').first()
-    val_typo_2 = tipologia.objects.filter(name=typo_2, period='2023').first()
-
-    tarfia_sector = (float(val_sector.value) * float(valor_moneda) * m_sector) / 100
-    
-    tarfia_typo_1 = (float(val_typo_1.value) * float(valor_moneda) * m_typo_1) / 100
-    tarfia_typo_2 = (float(val_typo_2.value) * float(valor_moneda) * m_typo_2) / 100
-    
-    impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
-    recargos = float(impuesto * 0.12)
-
-    intereses = calcular_intereses(impuesto, datetime.date(2023, 4, 1))
-
-    multa = float(valor_moneda * 0.10)
-    total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
-
-    formatted_impuesto = f"{impuesto:.2f}"
-    formatted_recargos = f"{recargos:.2f}"
-    formatted_intereses = f"{intereses:.2f}"
-    formatted_multa = f"{multa:.2f}"
-    formatted_total = f"{total:.2f}"
-
-    if '.' in formatted_impuesto:
-        entero, decimal = formatted_impuesto.split('.')
-    
-    else:
-        entero, decimal = formatted_impuesto, '00'
-
-    if '.' in formatted_recargos:
-        entero_recargos, decimal_recargos = formatted_recargos.split('.')
-    else:
-        entero_recargos, decimal_recargos = formatted_recargos, '00'
-    
-    if '.' in formatted_intereses:
-        entero_intereses, decimal_intereses = formatted_intereses.split('.')
-    else:
-        entero_intereses, decimal_intereses = formatted_intereses, '00'
-
-    if '.' in formatted_multa:
-        entero_multa, decimal_multa = formatted_multa.split('.')
-    else:
-        entero_multa, decimal_multa = formatted_multa, '00'
-
-    if '.' in formatted_total:
-        entero_total, decimal_total = formatted_total.split('.')
-    else:
-        entero_total, decimal_total = formatted_total, '00'
-
-    imp_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)
-    impuesto_formateado = f"{imp_ent_form},{decimal}"
-    
-    rec_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)
-    recargos = f"{rec_ent_form},{decimal_recargos}"
-        
-    int_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)
-    intereses = f"{int_ent_form},{decimal_intereses}"
-
-    mul_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)
-    multa = f"{mul_ent_form},{decimal_multa}"
-
-    total_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)
-    total = f"{total_ent_form},{decimal_total}"
-
-    return {
-        'tax': impuesto_formateado,
-        'recar': recargos,
-        'mult': multa,
-        'inter': intereses,
-        'total': total
-    }
 
 def calculo_periodo_2022(data):
+    return _calculo_periodo_euro_simple(data, 2022, factor_moneda=60, multa_factor=0.10)
 
-    valor_moneda = _valor_euro() * 60
-
-    typo_1 = data['typo_1']
-    typo_2 = data['typo_2']
-    sector_1 = data['sector']
-    m_sector = data['m_sector']
-    m_typo_1 = data['m_typo_1']
-    m_typo_2 = data['m_typo_2']
-
-    val_sector = sector.objects.filter(number=sector_1, period='2022').first()
-    val_typo_1 = tipologia.objects.filter(name=typo_1, period='2022').first()
-    val_typo_2 = tipologia.objects.filter(name=typo_2, period='2022').first()
-
-    tarfia_sector = (float(val_sector.value) * float(valor_moneda) * m_sector) / 100
-    
-    tarfia_typo_1 = (float(val_typo_1.value) * float(valor_moneda) * m_typo_1) / 100
-    tarfia_typo_2 = (float(val_typo_2.value) * float(valor_moneda) * m_typo_2) / 100
-    
-    impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
-    recargos = float(impuesto * 0.12)
-
-    intereses = calcular_intereses(impuesto, datetime.date(2022, 4, 1))
-
-    multa = float(valor_moneda * 0.10)
-
-    total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
-
-    formatted_impuesto = f"{impuesto:.2f}"
-    formatted_recargos = f"{recargos:.2f}"
-    formatted_intereses = f"{intereses:.2f}"
-    formatted_multa = f"{multa:.2f}"
-    formatted_total = f"{total:.2f}"
-
-    if '.' in formatted_impuesto:
-        entero, decimal = formatted_impuesto.split('.')
-    
-    else:
-        entero, decimal = formatted_impuesto, '00'
-
-    if '.' in formatted_recargos:
-        entero_recargos, decimal_recargos = formatted_recargos.split('.')
-    else:
-        entero_recargos, decimal_recargos = formatted_recargos, '00'
-    
-    if '.' in formatted_intereses:
-        entero_intereses, decimal_intereses = formatted_intereses.split('.')
-    else:
-        entero_intereses, decimal_intereses = formatted_intereses, '00'
-
-    if '.' in formatted_multa:
-        entero_multa, decimal_multa = formatted_multa.split('.')
-    else:
-        entero_multa, decimal_multa = formatted_multa, '00'
-
-    if '.' in formatted_total:
-        entero_total, decimal_total = formatted_total.split('.')
-    else:
-        entero_total, decimal_total = formatted_total, '00'
-
-    imp_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)
-    impuesto_formateado = f"{imp_ent_form},{decimal}"
-    
-    rec_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)
-    recargos = f"{rec_ent_form},{decimal_recargos}"
-        
-    int_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)
-    intereses = f"{int_ent_form},{decimal_intereses}"
-
-    mul_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)
-    multa = f"{mul_ent_form},{decimal_multa}"
-
-    total_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)
-    total = f"{total_ent_form},{decimal_total}"
-
-    return {
-        'tax': impuesto_formateado,
-        'recar': recargos,
-        'mult': multa,
-        'inter': intereses,
-        'total': total
-    }
 
 def calculo_periodo_2021(data):
+    return _calculo_periodo_euro_simple(data, 2021, factor_moneda=60, multa_factor=0.10)
 
-    valor_moneda = _valor_euro() * 60
-
-    typo_1 = data['typo_1']
-    typo_2 = data['typo_2']
-    sector_1 = data['sector']
-    m_sector = data['m_sector']
-    m_typo_1 = data['m_typo_1']
-    m_typo_2 = data['m_typo_2']
-
-    val_sector = sector.objects.filter(number=sector_1, period='2021').first()
-    val_typo_1 = tipologia.objects.filter(name=typo_1, period='2021').first()
-    val_typo_2 = tipologia.objects.filter(name=typo_2, period='2021').first()
-
-    tarfia_sector = (float(val_sector.value) * float(valor_moneda) * m_sector) / 100
-    
-    tarfia_typo_1 = (float(val_typo_1.value) * float(valor_moneda) * m_typo_1) / 100
-    tarfia_typo_2 = (float(val_typo_2.value) * float(valor_moneda) * m_typo_2) / 100
-    
-    impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
-    recargos = float(impuesto * 0.12)
-    
-
-    intereses = calcular_intereses(impuesto, datetime.date(2021, 4, 1))
-
-    multa = float(valor_moneda * 0.10)
-
-    total = float(impuesto) + float(recargos) + float(intereses) + float(multa)
-
-    formatted_impuesto = f"{impuesto:.2f}"
-    formatted_recargos = f"{recargos:.2f}"
-    formatted_intereses = f"{intereses:.2f}"
-    formatted_multa = f"{multa:.2f}"
-    formatted_total = f"{total:.2f}"
-
-    if '.' in formatted_impuesto:
-        entero, decimal = formatted_impuesto.split('.')
-    
-    else:
-        entero, decimal = formatted_impuesto, '00'
-
-    if '.' in formatted_recargos:
-        entero_recargos, decimal_recargos = formatted_recargos.split('.')
-    else:
-        entero_recargos, decimal_recargos = formatted_recargos, '00'
-    
-    if '.' in formatted_intereses:
-        entero_intereses, decimal_intereses = formatted_intereses.split('.')
-    else:
-        entero_intereses, decimal_intereses = formatted_intereses, '00'
-
-    if '.' in formatted_multa:
-        entero_multa, decimal_multa = formatted_multa.split('.')
-    else:
-        entero_multa, decimal_multa = formatted_multa, '00'
-
-    if '.' in formatted_total:
-        entero_total, decimal_total = formatted_total.split('.')
-    else:
-        entero_total, decimal_total = formatted_total, '00'
-
-    imp_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)
-    impuesto_formateado = f"{imp_ent_form},{decimal}"
-    
-    rec_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)
-    recargos = f"{rec_ent_form},{decimal_recargos}"
-        
-    int_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)
-    intereses = f"{int_ent_form},{decimal_intereses}"
-
-    mul_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)
-    multa = f"{mul_ent_form},{decimal_multa}"
-
-    total_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)
-    total = f"{total_ent_form},{decimal_total}"
-
-    return {
-        'tax': impuesto_formateado,
-        'recar': recargos,
-        'mult': multa,
-        'inter': intereses,
-        'total': total
-    }
 
 def calculo_periodo_2020(data):
+    return _calculo_periodo_euro_simple(
+        data,
+        2020,
+        valor_moneda_fijo=315,
+        periodo_tarifas='2019',
+        divisor_impuesto=1_000_000,
+        recargo_minimo=0.01,
+        multa_fija=0.01,
+    )
 
-    valor_moneda = 315
-
-    typo_1 = data['typo_1']
-    typo_2 = data['typo_2']
-    sector_1 = data['sector']
-    m_sector = data['m_sector']
-    m_typo_1 = data['m_typo_1']
-    m_typo_2 = data['m_typo_2']
-
-    val_sector = sector.objects.filter(number=sector_1, period='2019').first()
-    val_typo_1 = tipologia.objects.filter(name=typo_1, period='2019').first()
-    val_typo_2 = tipologia.objects.filter(name=typo_2, period='2019').first()
-
-    tarfia_sector = (float(val_sector.value) * float(valor_moneda) * m_sector) / 100
-    
-    tarfia_typo_1 = (float(val_typo_1.value) * float(valor_moneda) * m_typo_1) / 100
-    tarfia_typo_2 = (float(val_typo_2.value) * float(valor_moneda) * m_typo_2) / 100
-    
-    impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
-    impuesto_final = (impuesto/1000000)
-    recargos = float(impuesto_final * 0.12)
-
-    if recargos < 0.01:
-
-        recargo_final = 0.01
-
-    else: 
-
-        recargo_final = recargos
-
-    intereses = calcular_intereses(impuesto_final, datetime.date(2020, 4, 1))
-
-    multa = Decimal('0.01')
-    multa = 0.01
-
-    total = float(impuesto_final) + float(recargo_final) + float(intereses) + float(multa)
-
-    formatted_impuesto = f"{impuesto_final:.2f}"
-    formatted_recargos = f"{recargo_final:.2f}"
-    formatted_intereses = f"{intereses:.2f}"
-    formatted_multa = f"{multa:.2f}"
-    formatted_total = f"{total:.2f}"
-
-    if '.' in formatted_impuesto:
-        entero, decimal = formatted_impuesto.split('.')
-    
-    else:
-        entero, decimal = formatted_impuesto, '00'
-
-    if '.' in formatted_recargos:
-        entero_recargos, decimal_recargos = formatted_recargos.split('.')
-    else:
-        entero_recargos, decimal_recargos = formatted_recargos, '00'
-    
-    if '.' in formatted_intereses:
-        entero_intereses, decimal_intereses = formatted_intereses.split('.')
-    else:
-        entero_intereses, decimal_intereses = formatted_intereses, '00'
-
-    if '.' in formatted_multa:
-        entero_multa, decimal_multa = formatted_multa.split('.')
-    else:
-        entero_multa, decimal_multa = formatted_multa, '00'
-
-    if '.' in formatted_total:
-        entero_total, decimal_total = formatted_total.split('.')
-    else:
-        entero_total, decimal_total = formatted_total, '00'
-
-    imp_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)
-    impuesto_formateado = f"{imp_ent_form},{decimal}"
-    
-    rec_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)
-    recargos = f"{rec_ent_form},{decimal_recargos}"
-        
-    int_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)
-    intereses = f"{int_ent_form},{decimal_intereses}"
-
-    mul_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)
-    multa = f"{mul_ent_form},{decimal_multa}"
-
-    total_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)
-    total = f"{total_ent_form},{decimal_total}"
-
-    return {
-        'tax': impuesto_formateado,
-        'recar': recargos,
-        'mult': multa,
-        'inter': intereses,
-        'total': total
-    }
 
 def calculo_periodo_2019(data):
-
-    valor_moneda = 315
-
-    typo_1 = data['typo_1']
-    typo_2 = data['typo_2']
-    sector_1 = data['sector']
-    m_sector = data['m_sector']
-    m_typo_1 = data['m_typo_1']
-    m_typo_2 = data['m_typo_2']
-
-    val_sector = sector.objects.filter(number=sector_1, period='2019').first()
-    val_typo_1 = tipologia.objects.filter(name=typo_1, period='2019').first()
-    val_typo_2 = tipologia.objects.filter(name=typo_2, period='2019').first()
-
-    tarfia_sector = (float(val_sector.value) * float(valor_moneda) * m_sector) / 100
-    
-    tarfia_typo_1 = (float(val_typo_1.value) * float(valor_moneda) * m_typo_1) / 100
-    tarfia_typo_2 = (float(val_typo_2.value) * float(valor_moneda) * m_typo_2) / 100
-    
-    impuesto = float(tarfia_sector + tarfia_typo_1 + tarfia_typo_2)
-    impuesto_final = (impuesto/1000000)
-
-    recargos = float(impuesto_final * 0.12)
-    recargo_final = ''
-
-    if recargos < 0.01:
-
-        recargo_final = 0.01
-
-    else: 
-
-        recargo_final = recargos
-
-    intereses = calcular_intereses(impuesto_final, datetime.date(2019, 4, 1))
-
-    multa = 0.01
-
-    total = float(impuesto_final) + float(recargo_final) + float(intereses) + float(multa)
-
-    formatted_impuesto = f"{impuesto_final:.2f}"
-    formatted_recargos = f"{recargo_final:.2f}"
-    formatted_intereses = f"{intereses:.2f}"
-    formatted_multa = f"{multa:.2f}"
-    formatted_total = f"{total:.2f}"
-
-    if '.' in formatted_impuesto:
-        entero, decimal = formatted_impuesto.split('.')
-    
-    else:
-        entero, decimal = formatted_impuesto, '00'
-
-    if '.' in formatted_recargos:
-        entero_recargos, decimal_recargos = formatted_recargos.split('.')
-    else:
-        entero_recargos, decimal_recargos = formatted_recargos, '00'
-    
-    if '.' in formatted_intereses:
-        entero_intereses, decimal_intereses = formatted_intereses.split('.')
-    else:
-        entero_intereses, decimal_intereses = formatted_intereses, '00'
-
-    if '.' in formatted_multa:
-        entero_multa, decimal_multa = formatted_multa.split('.')
-    else:
-        entero_multa, decimal_multa = formatted_multa, '00'
-
-    if '.' in formatted_total:
-        entero_total, decimal_total = formatted_total.split('.')
-    else:
-        entero_total, decimal_total = formatted_total, '00'
-
-    imp_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)
-    impuesto_formateado = f"{imp_ent_form},{decimal}"
-    
-    rec_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)
-    recargos = f"{rec_ent_form},{decimal_recargos}"
-        
-    int_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)
-    intereses = f"{int_ent_form},{decimal_intereses}"
-
-    mul_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)
-    multa = f"{mul_ent_form},{decimal_multa}"
-
-    total_ent_form = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)
-    total = f"{total_ent_form},{decimal_total}"
-
-    return {
-        'tax': impuesto_formateado,
-        'recar': recargos,
-        'mult': multa,
-        'inter': intereses,
-        'total': total
-    }
+    return _calculo_periodo_euro_simple(
+        data,
+        2019,
+        valor_moneda_fijo=315,
+        divisor_impuesto=1_000_000,
+        recargo_minimo=0.01,
+        multa_fija=0.01,
+    )
 
 
 
