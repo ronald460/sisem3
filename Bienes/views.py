@@ -2,7 +2,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from django.http import JsonResponse, FileResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from .utils import get_empleados_por_area_usuario, get_user_role, es_admin_bienes
-from .etiquetas_service import generar_pdf_etiquetas, queryset_etiquetas_por_area_tipo
+from .etiquetas_service import generar_pdf_etiquetas, generar_pdf_etiquetas_qr, queryset_etiquetas_por_area_tipo
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views.decorators.http import require_POST
@@ -689,6 +689,13 @@ def delete_bien_ci(request, id):
 
 #------------- Formatos PDF -------------#
 
+TIPOS_BIEN_LABEL = {
+    'bm': 'Bien SEMAT',
+    'ci': 'Control Interno',
+    'pd': 'Procedencia Desconocida',
+}
+
+
 def _etiquetas_pdf_sin_encargado():
     buffer = io.BytesIO()
     p = canvas.Canvas(buffer, pagesize=A4)
@@ -699,14 +706,18 @@ def _etiquetas_pdf_sin_encargado():
     return FileResponse(buffer, as_attachment=True, filename='error.pdf')
 
 
-def _file_response_etiquetas(bienes_qs, area_nombre, bm_attr):
-    buffer, fecha_actual = generar_pdf_etiquetas(bienes_qs, area_nombre, bm_attr)
+def _file_response_etiquetas(bienes_qs, area_nombre, bm_attr, con_qr=False, tipo_label='Bienes'):
+    if con_qr:
+        buffer, fecha_actual = generar_pdf_etiquetas_qr(bienes_qs, area_nombre, bm_attr, tipo_label)
+    else:
+        buffer, fecha_actual = generar_pdf_etiquetas(bienes_qs, area_nombre, bm_attr)
     safe_area = area_nombre.replace('/', '-').replace(' ', '_')
     safe_fecha = fecha_actual.replace("/", "-").replace(" ", "_").replace(":", "-")
+    prefijo = 'etiquetas_qr' if con_qr else 'etiquetas'
     return FileResponse(
         buffer,
         as_attachment=True,
-        filename=f'etiquetas_{safe_area}_{safe_fecha}.pdf',
+        filename=f'{prefijo}_{safe_area}_{safe_fecha}.pdf',
     )
 
 
@@ -720,6 +731,7 @@ def etiquetas_panel(request):
 def etiquetas_descargar(request):
     area_id = request.GET.get('area')
     tipo = request.GET.get('tipo')
+    con_qr = request.GET.get('formato') == 'qr'
     if not area_id or not tipo:
         messages.error(request, "Seleccione un área y un tipo de bien")
         return redirect('etiquetas_panel')
@@ -731,7 +743,7 @@ def etiquetas_descargar(request):
     if not bienes_qs.exists():
         messages.error(request, f"No hay bienes de tipo {tipo.upper()} en {area.name}")
         return redirect('etiquetas_panel')
-    return _file_response_etiquetas(bienes_qs, area.name, bm_attr)
+    return _file_response_etiquetas(bienes_qs, area.name, bm_attr, con_qr, TIPOS_BIEN_LABEL.get(tipo, 'Bienes'))
 
 
 def _etiquetas_pdf_encargado(request, tipo):
@@ -743,7 +755,8 @@ def _etiquetas_pdf_encargado(request, tipo):
     area_nombre = area.name if area else "Área Desconocida"
     if bienes_qs is None or not bienes_qs.exists():
         return _etiquetas_pdf_sin_encargado()
-    return _file_response_etiquetas(bienes_qs, area_nombre, bm_attr)
+    con_qr = request.GET.get('formato') == 'qr'
+    return _file_response_etiquetas(bienes_qs, area_nombre, bm_attr, con_qr, TIPOS_BIEN_LABEL.get(tipo, 'Bienes'))
 
 
 @login_required

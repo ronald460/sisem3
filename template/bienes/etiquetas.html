@@ -45,8 +45,11 @@
           </select>
         </div>
         <div class="etiquetas-actions">
-          <button type="submit" class="btn btn-primary">
+          <button type="submit" class="btn btn-primary" name="formato" value="clasico">
             <i class="bi bi-file-earmark-pdf"></i> Descargar PDF
+          </button>
+          <button type="submit" class="btn btn-success" name="formato" value="qr">
+            <i class="bi bi-qr-code"></i> Descargar PDF con QR
           </button>
           <a href="{% url 'bienes' %}" class="btn btn-outline-secondary">Volver al listado</a>
         </div>
