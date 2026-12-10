@@ -204,29 +204,32 @@ def _contenido_qr(datos):
 
 
 def generar_pdf_etiquetas_qr(bienes_queryset, area_nombre, bm_attr='bm', tipo_label='Bienes'):
-    """Genera etiquetas con código QR escaneable del bien.
+    """Genera etiquetas compactas con código QR escaneable del bien.
 
-    Distribución: 2 columnas x 4 filas (8 etiquetas por página A4).
-    Cada etiqueta solo tiene el título "BIEN SEMAT" y el QR, que contiene
-    embebida toda la información del bien.
+    Distribución: 4 columnas x 5 filas (20 etiquetas por página A4).
+    Cada etiqueta tiene un encabezado "BIEN SEMAT" y el QR ajustado casi al borde
+    con toda la información del bien embebida.
     """
     buffer = io.BytesIO()
     p = canvas.Canvas(buffer, pagesize=A4)
 
     ancho_pagina, alto_pagina = A4
 
-    qr_lado = 4.2 * cm
-    # Cuadro ajustado al QR: ~2 cm de separación horizontal por lado
-    ancho_etiqueta = qr_lado + 4 * cm
-    alto_etiqueta = qr_lado + 0.7 * cm + 0.7 * cm  # encabezado + margen vertical total
-    sep_h = 1 * cm
-    sep_v = 0.8 * cm
-    etiquetas_por_pagina = 8
+    qr_lado = 4.0 * cm
+    pad = 0.1 * cm
+    alto_header = 0.65 * cm
+    ancho_etiqueta = qr_lado + 2 * pad
+    alto_etiqueta = alto_header + qr_lado + 2 * pad
 
-    # Centrar la cuadrícula (2 columnas x 4 filas) en la página
-    ancho_grid = 2 * ancho_etiqueta + sep_h
+    columnas = 4
+    filas = 5
+    sep_h = 0.6 * cm
+    sep_v = 0.5 * cm
+    etiquetas_por_pagina = columnas * filas
+
+    ancho_grid = columnas * ancho_etiqueta + (columnas - 1) * sep_h
     margen_izq = (ancho_pagina - ancho_grid) / 2
-    margen_sup = alto_pagina - 1.5 * cm
+    margen_sup = alto_pagina - 1.4 * cm
 
     bienes_list = list(bienes_queryset)
     contador = 0
@@ -235,36 +238,35 @@ def generar_pdf_etiquetas_qr(bienes_queryset, area_nombre, bm_attr='bm', tipo_la
     def dibujar_etiqueta_qr(canvas_p, x, y, datos):
         canvas_p.saveState()
 
+        # Recuadro blanco con borde negro fino
         canvas_p.setFillColor(colors.white)
-        canvas_p.setStrokeColor(colors.HexColor('#1A3C6E'))
-        canvas_p.setLineWidth(1.2)
+        canvas_p.setStrokeColor(colors.black)
+        canvas_p.setLineWidth(0.8)
         canvas_p.rect(x, y, ancho_etiqueta, alto_etiqueta, fill=1, stroke=1)
 
-        # Encabezado
-        canvas_p.setFillColor(colors.HexColor('#1A3C6E'))
-        canvas_p.rect(x, y + alto_etiqueta - 0.7 * cm, ancho_etiqueta, 0.7 * cm, fill=1, stroke=0)
-        canvas_p.setFillColor(colors.white)
-        canvas_p.setFont("Helvetica-Bold", 10)
-        canvas_p.drawCentredString(x + ancho_etiqueta / 2, y + alto_etiqueta - 0.45 * cm, "BIEN SEMAT")
+        # Línea divisoria del encabezado y título "BIEN SEMAT"
+        linea_y = y + alto_etiqueta - alto_header
+        canvas_p.line(x, linea_y, x + ancho_etiqueta, linea_y)
+        canvas_p.setFillColor(colors.black)
+        canvas_p.setFont("Helvetica", 9)
+        canvas_p.drawCentredString(x + ancho_etiqueta / 2, linea_y + 0.2 * cm, "BIEN SEMAT")
 
-        # Código QR centrado
+        # Código QR ajustado casi al borde
         contenido = _contenido_qr(datos)
-        qr = QrCodeWidget(contenido)
+        qr = QrCodeWidget(contenido, barBorder=1)
         bounds = qr.getBounds()
         w = bounds[2] - bounds[0]
         h = bounds[3] - bounds[1]
         d = Drawing(qr_lado, qr_lado, transform=[qr_lado / w, 0, 0, qr_lado / h, 0, 0])
         d.add(qr)
-        qr_x = x + (ancho_etiqueta - qr_lado) / 2
-        qr_y = y + (alto_etiqueta - 0.7 * cm - qr_lado) / 2
-        renderPDF.draw(d, canvas_p, qr_x, qr_y)
+        renderPDF.draw(d, canvas_p, x + pad, y + pad)
 
         canvas_p.restoreState()
 
     for idx, bien in enumerate(bienes_list):
         datos = _datos_bien_qr(bien, bm_attr, tipo_label)
-        columna = contador % 2
-        fila = (contador // 2) % 4
+        columna = contador % columnas
+        fila = (contador // columnas) % filas
 
         x_actual = margen_izq + columna * (ancho_etiqueta + sep_h)
         y_actual = margen_sup - alto_etiqueta - fila * (alto_etiqueta + sep_v)
