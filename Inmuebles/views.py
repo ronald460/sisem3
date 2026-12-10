@@ -854,6 +854,8 @@ def calcular_intereses(impuesto_base, fecha_inicio, fecha_fin=None):
     total = Decimal('0')
     fecha_actual = fecha_inicio
     impuesto = Decimal(str(impuesto_base))
+    ultima_tasa = None
+    ultima_tasa_cargada = False
 
     while fecha_actual <= fecha_fin:
         primer_dia_mes = fecha_actual.replace(day=1)
@@ -875,16 +877,31 @@ def calcular_intereses(impuesto_base, fecha_inicio, fecha_fin=None):
             ano=primer_dia_mes.year,
         ).first()
 
-        if tasa_obj:
+        if tasa_obj is None:
+            if not ultima_tasa_cargada:
+                ultima_tasa = tasas_interes.objects.order_by('-ano', '-mes', '-id').first()
+                ultima_tasa_cargada = True
+            tasa_obj = ultima_tasa
+            if tasa_obj:
+                logger.warning(
+                    "Tasa de interés faltante para %02d/%d; usando última tasa registrada (%02d/%d: %s)",
+                    primer_dia_mes.month,
+                    primer_dia_mes.year,
+                    tasa_obj.mes,
+                    tasa_obj.ano,
+                    tasa_obj.value,
+                )
+            else:
+                logger.warning(
+                    "Tasa de interés faltante para %02d/%d y no existen tasas registradas",
+                    primer_dia_mes.month,
+                    primer_dia_mes.year,
+                )
+
+        if tasa_obj and tasa_obj.value is not None:
             tasa = Decimal(str(tasa_obj.value))
             interes_periodo = (impuesto * tasa / Decimal('100') / Decimal('360')) * dias_en_periodo
             total += interes_periodo
-        else:
-            logger.warning(
-                "Tasa de interés faltante para %02d/%d",
-                primer_dia_mes.month,
-                primer_dia_mes.year,
-            )
 
         fecha_actual = ultimo_dia_mes + datetime.timedelta(days=1)
 

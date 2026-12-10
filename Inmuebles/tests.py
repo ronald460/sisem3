@@ -51,5 +51,13 @@ class CalculoInmueblesTests(TestCase):
         esperado = (Decimal('1000') * Decimal('12') / Decimal('100') / Decimal('360')) * 1
         self.assertEqual(total, esperado)
 
+    def test_tasa_faltante_usa_ultima_guardada(self):
+        tasas_interes.objects.create(mes=1, ano=2024, value=Decimal('12'))
+        tasas_interes.objects.create(mes=2, ano=2024, value=Decimal('18'))
+        # Mes 3/2024 no existe; debe usar la última tasa guardada (02/2024 = 18%)
+        total = calcular_intereses(1000, date(2024, 3, 1), date(2024, 3, 10))
+        esperado = (Decimal('1000') * Decimal('18') / Decimal('100') / Decimal('360')) * 10
+        self.assertEqual(total, esperado)
+
     def test_euro_vacio_es_cero(self):
         self.assertEqual(_valor_euro(), 0.0)
