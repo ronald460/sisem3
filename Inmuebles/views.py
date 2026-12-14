@@ -782,29 +782,18 @@ def _valor_or_zero(obj):
 
 
 def _formatear_montos(impuesto, recargos, intereses, multa, total):
-    formatted_impuesto = f"{impuesto:.2f}"
-    formatted_recargos = f"{recargos:.2f}"
-    formatted_intereses = f"{intereses:.2f}"
-    formatted_multa = f"{multa:.2f}"
-    formatted_total = f"{total:.2f}"
-
-    def partes(valor):
-        if '.' in valor:
-            return valor.split('.')
-        return valor, '00'
-
-    entero, decimal = partes(formatted_impuesto)
-    entero_recargos, decimal_recargos = partes(formatted_recargos)
-    entero_intereses, decimal_intereses = partes(formatted_intereses)
-    entero_multa, decimal_multa = partes(formatted_multa)
-    entero_total, decimal_total = partes(formatted_total)
+    def formato(valor):
+        texto = f"{valor:.2f}"
+        entero, decimal = texto.split('.') if '.' in texto else (texto, '00')
+        entero_formateado = re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)
+        return f"{entero_formateado},{decimal}"
 
     return {
-        'tax': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero)},{decimal}",
-        'recar': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_recargos)},{decimal_recargos}",
-        'inter': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_intereses)},{decimal_intereses}",
-        'mult': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_multa)},{decimal_multa}",
-        'total': f"{re.sub(r'(\d)(?=(\d{3})+(?!\d))', r'\1.', entero_total)},{decimal_total}",
+        'tax': formato(impuesto),
+        'recar': formato(recargos),
+        'inter': formato(intereses),
+        'mult': formato(multa),
+        'total': formato(total),
     }
 
 
